@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production Lead + Support Agent — Demo</title>
+<style>
+body{font-family:system-ui,Arial,sans-serif;margin:0;background:#0f172a;color:#e2e8f0}
+main{max-width:880px;margin:0 auto;padding:32px 20px}
+h1{margin-bottom:4px}.sub{color:#94a3b8}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.card{background:#1e293b;border:1px solid #334155;border-radius:12px;padding:20px}
+label{display:block;margin:12px 0 4px;font-size:14px}
+input,textarea{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#e2e8f0}
+button{margin-top:16px;padding:11px 18px;border:0;border-radius:8px;background:#22c55e;color:#052e16;font-weight:700;cursor:pointer}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;background:#334155;font-size:12px}
+#log li{margin:8px 0}.ok{color:#4ade80}.dup{color:#fbbf24}.alert{color:#38bdf8}
+</style>
+</head>
+<body>
+<main>
+<h1>Production Lead + Support Agent</h1>
+<p class="sub">Demo simulation — no real data is sent anywhere. <span class="badge">Status: In progress</span></p>
+<p class="sub">Stack: n8n · LangGraph · MCP · RAG · HITL · eval</p>
+<div class="grid">
+<section class="card">
+<h2>Lead form</h2>
+<form id="leadForm">
+<label for="name">Name</label><input id="name" required placeholder="Jane Doe">
+<label for="email">Email</label><input id="email" type="email" required placeholder="jane@example.com">
+<label for="phone">Phone</label><input id="phone" required placeholder="+91 98765 43210">
+<label for="message">Message</label><textarea id="message" rows="3" placeholder="I need help with automation"></textarea>
+<button type="submit">Submit lead (simulate)</button>
+</form>
+<p class="sub">Try submitting twice with the same email or phone to see dedupe in action.</p>
+</section>
+<section class="card">
+<h2>Pipeline simulation</h2>
+<ol id="log"><li class="sub">Waiting for a lead…</li></ol>
+<h3>Captured leads (<span id="count">0</span>)</h3>
+<ul id="leads"></ul>
+</section>
+</div>
+</main>
+<script>
+const seen=new Map();
+const normEmail=v=>v.trim().toLowerCase();
+const normPhone=v=>v.replace(/\D/g,'').slice(-10);
+const log=document.getElementById('log'),leads=document.getElementById('leads'),count=document.getElementById('count');
+function step(text,cls){const li=document.createElement('li');li.textContent=text;if(cls)li.className=cls;log.appendChild(li);}
+document.getElementById('leadForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const name=document.getElementById('name').value.trim();
+  const email=normEmail(document.getElementById('email').value);
+  const phone=normPhone(document.getElementById('phone').value);
+  log.innerHTML='';
+  step('1. Lead received: '+name+' <'+email+'>');
+  step('2. Validating fields… OK','ok');
+  const key=email+'|'+phone;
+  const duplicate=[...seen.values()].find(l=>l.email===email||l.phone===phone);
+  if(duplicate){
+    step('3. Dedupe check: duplicate of lead #'+duplicate.id+' (same email or phone) — skipped.','dup');
+    step('4. Owner alert: not sent (duplicate suppressed).','dup');
+    return;
+  }
+  const lead={id:seen.size+1,name,email,phone};
+  seen.set(key,lead);
+  step('3. Dedupe check: new lead, no match found.','ok');
+  step('4. Owner alert (simulated): 🔔 New lead #'+lead.id+' — '+name+', '+email,'alert');
+  step('5. Support follow-up queued for HITL review.','ok');
+  const li=document.createElement('li');
+  li.textContent='#'+lead.id+' '+name+' — '+email+' — '+phone;
+  leads.appendChild(li);count.textContent=seen.size;
+});
+</script>
+</body>
+</html>
