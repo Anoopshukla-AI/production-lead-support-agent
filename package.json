@@ -1,0 +1,1 @@
+{"description":"Lead capture, qualification, booking and follow-up demo plus n8n workflow. Static demo, no build step.","name":"ai-lead-recovery-system","private":true,"scripts":{"self-test":"python3 lead_system.py --self-test","test":"python3 -m unittest discover -s tests"}}

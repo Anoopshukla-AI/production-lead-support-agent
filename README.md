@@ -23,7 +23,7 @@ Live demo: https://lead-agent-seven-khaki.vercel.app/
 1. Capture — form, Meta lead ads, WhatsApp, Instagram DM; source/ad set tagged.
 2. Store — Google Sheet or CRM row written before any reply is attempted.
 3. Qualify — business-specific questions, weights and thresholds from
-   `config/verticals.json` (fitness coach, real estate, recruitment included).
+   `config/verticals.json` (fitness coach, real estate, recruitment, marketing agency included).
    A fitness coach and a recruitment consultant never get identical questions.
 4. Book or back off — Hot/Warm get slots, Cold gets nurture, never a call push.
 5. Follow up — day-3/day-7 (per vertical), no-show rebook, human handover
@@ -38,10 +38,20 @@ Live demo: https://lead-agent-seven-khaki.vercel.app/
 - `config/verticals.json` — questions, scoring weights, thresholds, booking
   rules, follow-up messages per business type. Edit this per client.
 - `lead_engine.py` — config-driven scoring, tenant-scoped dedupe, retry
-  backoff, metrics. `tests/test_lead_engine.py` — 8 tests, incl. 20-way
-  concurrent duplicate and tenant isolation.
-- `lead-agent-v3.json` — importable n8n workflow, 18 nodes. Credential nodes
-  ship disabled; add WhatsApp/CRM/calendar access, then test on your number.
+  backoff, metrics. `tests/` — 16 tests: engine (20-way concurrent duplicate, tenant
+  isolation) + workflow structure (core enabled, duplicate branch wired,
+  tenant-scoped dedupe, config-driven scoring, JS syntax).
+- `lead-agent-v3.json` — importable n8n workflow (v4 operational core, 26
+  nodes). The core runs on import with no credentials: form webhook ->
+  tenant-scoped dedupe -> config qualification -> Google Sheets CRM write via
+  the Apps Script webhook (retry x3, write confirmed) -> owner notify webhook
+  -> acknowledgement/slots payload -> day-3 follow-up. Booking confirmation
+  webhook updates CRM status to Booked. Only the two OPTIONAL WhatsApp/
+  Instagram send nodes ship disabled, until Meta app review + real number +
+  opt-in. Set env vars: `LEAD_SHEET_WEBHOOK_URL`, `LEAD_TENANT_ID`,
+  `LEAD_VERTICAL`, `LEAD_BUSINESS_NAME`, `LEAD_OWNER_NOTIFY_URL` (optional).
+  Duplicate lead = existing row kept, no second reply, owner told. Invalid
+  contact = manual review, never messaged.
 - `google-sheet-webhook.gs` — Apps Script capture endpoint: validation,
   honeypot, formula-injection guard, locked dedupe, optional shared-secret
   auth, webhook log, write confirmation. Set `SPREADSHEET_ID` before deploy.

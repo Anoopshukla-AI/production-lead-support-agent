@@ -34,6 +34,39 @@ function doPost(e) {
       }
     }
 
+    // Booking/status update path (n8n booking webhook). Tenant must match
+    // the row's tenant (column Q) or the update is refused: one tenant can
+    // never change another tenant's lead.
+    if (clean_(data.action, 40) === 'update_status') {
+      var updTenant = clean_(data.tenant_id, 80);
+      var updKey = clean_(data.idempotency_key, 120);
+      var updStatus = clean_(data.status, 40);
+      var allowed = ['New', 'Contacted', 'Booked', 'Won', 'Lost'];
+      if (!updTenant || !updKey || allowed.indexOf(updStatus) < 0) {
+        return json_({ success: false, message: 'Bad update_status request' });
+      }
+      var updLock = LockService.getScriptLock();
+      updLock.waitLock(10000);
+      try {
+        var updSheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+        var updRow = findByIdempotencyKey_(updSheet, updKey);
+        if (!updRow) return json_({ success: false, message: 'Lead not found' });
+        var rowTenant = String(updSheet.getRange(updRow, 17).getValue() || '');
+        if (rowTenant !== updTenant) {
+          log_('tenant_mismatch_update_refused', updTenant, Date.now() - started);
+          return json_({ success: false, message: 'Tenant mismatch' });
+        }
+        updSheet.getRange(updRow, 10).setValue(updStatus); // J Status
+        updSheet.getRange(updRow, 11).setValue(safeCell_(clean_(data.next_action, 200))); // K
+        updSheet.getRange(updRow, 16).setValue( // P Last update
+          Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyyy-MM-dd HH:mm:ss') + ' IST');
+        log_('status_updated_' + updStatus, updTenant, Date.now() - started);
+        return json_({ success: true, row: updRow, status: updStatus });
+      } finally {
+        updLock.releaseLock();
+      }
+    }
+
     var name = clean_(data.name, 120);
     var contact = clean_(data.contact, 160);
     var business = clean_(data.business, 200);
