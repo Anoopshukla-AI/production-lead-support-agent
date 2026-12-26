@@ -211,7 +211,9 @@
    "position": [
     1820,
     40
-   ]
+   ],
+   "onError": "continueErrorOutput",
+   "notes": "success:false from Apps Script (HTTP 200) throws here and routes via error output to owner alert - never a silent crash."
   },
   {
    "parameters": {
@@ -585,6 +587,13 @@
     [
      {
       "node": "Build acknowledgement + slots",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Error - lead state + owner alert payload",
       "type": "main",
       "index": 0
      }

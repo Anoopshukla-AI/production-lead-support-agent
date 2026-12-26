@@ -38,9 +38,12 @@ Live demo: https://lead-agent-seven-khaki.vercel.app/
 - `config/verticals.json` — questions, scoring weights, thresholds, booking
   rules, follow-up messages per business type. Edit this per client.
 - `lead_engine.py` — config-driven scoring, tenant-scoped dedupe, retry
-  backoff, metrics. `tests/` — 16 tests: engine (20-way concurrent duplicate, tenant
+  backoff, metrics. `tests/` — 31 tests: engine (20-way concurrent duplicate, tenant
   isolation) + workflow structure (core enabled, duplicate branch wired,
-  tenant-scoped dedupe, config-driven scoring, JS syntax).
+  tenant-scoped dedupe, config-driven scoring, JS syntax) + P0 execution
+  paths (`test_p0_paths.py` runs the actual n8n code-node JS and Apps Script
+  webhook JS in node: duplicate suppressed, invalid contact to manual
+  review, CRM success/rejection/failure routing, sheet dedupe + verify).
 - `lead-agent-v3.json` — importable n8n workflow (v4 operational core, 26
   nodes). The core runs on import with no credentials: form webhook ->
   tenant-scoped dedupe -> config qualification -> Google Sheets CRM write via
