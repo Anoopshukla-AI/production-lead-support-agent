@@ -53,3 +53,13 @@ The page uses a simple `text/plain` POST with `mode:'no-cors'` for Apps Script, 
   only — the repo copy has a placeholder.
 - Business-specific qualification: `config/verticals.json` + `lead_engine.py`.
 - Reliability/metrics boundary: `RELIABILITY.md`, `METRICS.md`.
+
+## Audit fix (27 Dec): write confirmation + privacy
+- Form now requires a consent tick with a plain privacy notice (stored only
+  to reply, never sold, deletion on request).
+- Form sends a client `idempotency_key`, then polls
+  `?action=verify&key=...&callback=...` (JSONP) on the Apps Script to confirm
+  the row landed despite the no-cors POST. Until the updated
+  `google-sheet-webhook.gs` is redeployed in Apps Script (real sheet ID only
+  in the deployed copy), verify returns nothing and the page honestly says
+  "Sheet confirmation is still pending" instead of claiming saved.

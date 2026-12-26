@@ -14,7 +14,25 @@ var SPREADSHEET_ID = 'REPLACE_WITH_YOUR_SHEET_ID';
 var SHEET_NAME = 'Leads';
 var LOG_SHEET_NAME = 'Webhook Log';
 
-function doGet() {
+function doGet(e) {
+  // JSONP verify: the public form posts no-cors and cannot read the POST
+  // reply, so it polls this with its idempotency key to confirm the row
+  // actually landed. Returns only found/not-found, never lead data.
+  var p = (e && e.parameter) || {};
+  if (p.action === 'verify') {
+    var cb = String(p.callback || '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 60);
+    var key = clean_(p.key, 120);
+    var found = false, row = 0;
+    try {
+      var sheet = SpreadsheetApp.openById(SPREADSHEET_ID).getSheetByName(SHEET_NAME);
+      row = key && sheet ? findByIdempotencyKey_(sheet, key) : 0;
+      found = row > 0;
+    } catch (err) { found = false; }
+    var body = JSON.stringify({ found: found, row: row });
+    return ContentService.createTextOutput(cb ? cb + '(' + body + ')' : body)
+      .setMimeType(cb ? ContentService.MimeType.JAVASCRIPT
+                      : ContentService.MimeType.JSON);
+  }
   return json_({ success: true, service: 'Lead Agent sheet webhook' });
 }
 

@@ -271,6 +271,9 @@ Any step fails → retry ×3
       </select></label>
       <label class="wide">Anything I should know? <span style="text-transform:none;font-weight:400">(optional)</span>
       <textarea name="note" placeholder="Leads come on Instagram DM. Nobody replies after 8 pm…"></textarea></label>
+      <label class="wide" style="text-transform:none;font-weight:400;display:flex;gap:8px;align-items:flex-start">
+        <input type="checkbox" name="consent" value="yes" required style="margin-top:3px">
+        <span>Contact me about this. I agree my name, contact, business and lead volume are stored in Anoop's lead sheet and email only to reply to this enquiry — never sold, never added to a mailing list. Ask <a href="mailto:an.oops@hotmail.com">an.oops@hotmail.com</a> to delete it any time.</span></label>
       <div class="send">
         <button type="submit" id="leadBtn">Send it to Anoop</button>
         <span id="leadMsg" role="status" aria-live="polite"></span>
@@ -390,13 +393,14 @@ document.getElementById('leadForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const f=e.target,btn=document.getElementById('leadBtn'),out=document.getElementById('leadMsg');
   const d=Object.fromEntries(new FormData(f));
+  if(d.consent!=='yes'){out.className='err';out.textContent='Tick the consent box first — your details are only used to reply.';return;}
   if(!d.name.trim()||!d.contact.trim()||!d.business.trim()||!d.volume){
     out.className='err';out.textContent='Four things: name, contact, business, lead volume.';return;
   }
   const looksLikeContact=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contact.trim())||d.contact.replace(/\D/g,'').length>=10;
   if(!looksLikeContact){out.className='err';out.textContent='That contact does not look reachable. Check the number or email.';return}
   btn.disabled=true;btn.textContent='Sending…';out.className='';out.textContent='';
-  const payload={...d,email:d.contact.includes('@')?d.contact.trim():'',_subject:'Lead Agent demo lead: '+d.name+' ('+d.business+')',_gotcha:'',source:'lead-agent demo',demo_score:score||'did not finish demo',demo_reasons:reasons.map(r=>r[0]).join('; ')||'none',page_url:location.href,submitted_at:new Date().toISOString()};
+  const payload={...d,email:d.contact.includes('@')?d.contact.trim():'',_subject:'Lead Agent demo lead: '+d.name+' ('+d.business+')',_gotcha:'',source:'lead-agent demo',demo_score:score||'did not finish demo',demo_reasons:reasons.map(r=>r[0]).join('; ')||'none',page_url:location.href,submitted_at:new Date().toISOString(),tenant_id:'build-automations',idempotency_key:(crypto.randomUUID?crypto.randomUUID():'lead-'+Date.now()+'-'+Math.random().toString(36).slice(2))};
   try{
     const sendEmail=async()=>{
       const r=await fetch('https://flowform.to/an.oops@hotmail.com',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)});
@@ -407,9 +411,16 @@ document.getElementById('leadForm').addEventListener('submit',async e=>{
       if(!LEAD_SHEET_ENDPOINT)throw new Error('sheet endpoint not configured');
       await fetch(LEAD_SHEET_ENDPOINT,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
     };
+    const verifySheet=()=>new Promise(res=>{let tries=0;const attempt=()=>{const cb='leadVerify'+Date.now();const s=document.createElement('script');let done=false;
+      window[cb]=j=>{done=true;delete window[cb];s.remove();if(j&&j.found)res(true);else if(++tries<3)setTimeout(attempt,1500);else res(false);};
+      s.onerror=()=>{if(!done){delete window[cb];s.remove();if(++tries<3)setTimeout(attempt,1500);else res(false);}};
+      s.src=LEAD_SHEET_ENDPOINT+'?action=verify&key='+encodeURIComponent(payload.idempotency_key)+'&callback='+cb;document.body.appendChild(s);};attempt();});
     const results=await Promise.allSettled([sendEmail(),saveSheet()]);
     if(results.every(r=>r.status==='rejected'))throw new Error('lead save failed');
-    f.reset();out.className='ok';out.textContent='Got it. I will reply on '+d.contact.trim()+'.';
+    const sheetConfirmed=results[1].status==='fulfilled'?await verifySheet():false;
+    f.reset();out.className='ok';
+    out.textContent=sheetConfirmed?'Got it — saved and confirmed. I will reply on '+d.contact.trim()+'.'
+      :'Got it by email. Sheet confirmation is still pending, so I will reply on '+d.contact.trim()+' either way.';
     btn.textContent='Sent';
   }catch(err){
     btn.disabled=false;btn.textContent='Send it to Anoop';
