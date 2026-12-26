@@ -1,0 +1,241 @@
+{
+  "note": "One block per business type. Change questions, weights, thresholds, booking and follow-up here; do not edit scoring code per client. Weights are points out of 100 across the three questions.",
+  "version": 1,
+  "verticals": {
+    "fitness_coach": {
+      "booking": {
+        "cold": "no_call_nurture",
+        "hot": "offer_call_slots",
+        "reminders_hours_before": [
+          24,
+          1
+        ],
+        "slots": [
+          "Tomorrow 11:00",
+          "Tomorrow 16:30"
+        ],
+        "warm": "offer_call_slots"
+      },
+      "follow_up": {
+        "cold_message": "Send one useful training/result post. No call push.",
+        "no_show": "same_day_rebook_once",
+        "unbooked_days": [
+          3,
+          7
+        ]
+      },
+      "label": "Fitness coach",
+      "questions": [
+        {
+          "ask": "What do you need first: more calls booked or more course sales?",
+          "id": "goal",
+          "options": {
+            "calls": 30,
+            "course_sales": 25,
+            "just_exploring": 5
+          }
+        },
+        {
+          "ask": "Monthly budget you can put behind this?",
+          "id": "budget",
+          "options": {
+            "20k_50k_inr": 25,
+            "no_budget": 0,
+            "over_50k_inr": 35,
+            "under_20k_inr": 10
+          }
+        },
+        {
+          "ask": "When do you want this running?",
+          "id": "timeline",
+          "options": {
+            "later": 5,
+            "this_month": 20,
+            "this_week": 35
+          }
+        }
+      ],
+      "thresholds": {
+        "hot": 70,
+        "warm": 40
+      }
+    },
+    "real_estate": {
+      "booking": {
+        "cold": "no_visit_nurture",
+        "hot": "offer_site_visit_slots",
+        "reminders_hours_before": [
+          24,
+          2
+        ],
+        "slots": [
+          "Saturday 11:00 site visit",
+          "Sunday 12:00 site visit"
+        ],
+        "warm": "offer_call_slots"
+      },
+      "follow_up": {
+        "cold_message": "Send matching listings when price or inventory changes. No visit push.",
+        "no_show": "call_same_evening_then_rebook",
+        "unbooked_days": [
+          2,
+          5,
+          10
+        ]
+      },
+      "label": "Real estate agent",
+      "questions": [
+        {
+          "ask": "Buying to live in, investing, or just checking prices?",
+          "id": "intent",
+          "options": {
+            "buy_to_live": 30,
+            "checking_prices": 5,
+            "invest": 25
+          }
+        },
+        {
+          "ask": "Budget range for the property?",
+          "id": "budget",
+          "options": {
+            "50l_1cr_inr": 25,
+            "above_1cr_inr": 35,
+            "not_decided": 0,
+            "under_50l_inr": 12
+          }
+        },
+        {
+          "ask": "When do you want to move or close?",
+          "id": "timeline",
+          "options": {
+            "1_3_months": 20,
+            "no_timeline": 5,
+            "within_30_days": 35
+          }
+        }
+      ],
+      "thresholds": {
+        "hot": 75,
+        "warm": 45
+      }
+    },
+    "recruitment": {
+      "booking": {
+        "cold": "no_call_nurture",
+        "hot": "offer_call_slots",
+        "reminders_hours_before": [
+          24,
+          1
+        ],
+        "slots": [
+          "Tomorrow 12:00",
+          "Tomorrow 17:00"
+        ],
+        "warm": "offer_call_slots"
+      },
+      "follow_up": {
+        "cold_message": "Send one relevant salary/market note. No call push.",
+        "no_show": "same_day_rebook_once",
+        "unbooked_days": [
+          3,
+          7,
+          14
+        ]
+      },
+      "label": "Recruitment consultant",
+      "questions": [
+        {
+          "ask": "Hiring for a role now, building a pipeline, or exploring?",
+          "id": "need",
+          "options": {
+            "exploring": 5,
+            "hiring_now": 30,
+            "pipeline": 18
+          }
+        },
+        {
+          "ask": "How many roles in the next quarter?",
+          "id": "roles",
+          "options": {
+            "five_plus": 35,
+            "none_yet": 0,
+            "one": 12,
+            "two_to_four": 25
+          }
+        },
+        {
+          "ask": "When should the first shortlist land?",
+          "id": "timeline",
+          "options": {
+            "later": 5,
+            "within_2_weeks": 35,
+            "within_a_month": 20
+          }
+        }
+      ],
+      "thresholds": {
+        "hot": 70,
+        "warm": 40
+      }
+    },
+    "marketing_agency": {
+      "label": "Marketing agency",
+      "questions": [
+        {
+          "id": "ad_spend",
+          "ask": "Monthly ad spend right now?",
+          "options": {
+            "none_yet": 0,
+            "under_50k_inr": 12,
+            "50k_2l_inr": 25,
+            "over_2l_inr": 35
+          }
+        },
+        {
+          "id": "business_size",
+          "ask": "Team size / monthly revenue band?",
+          "options": {
+            "solo": 8,
+            "small_team": 20,
+            "established": 30,
+            "not_sure": 5
+          }
+        },
+        {
+          "id": "timeline",
+          "ask": "When do you want campaigns running?",
+          "options": {
+            "this_week": 35,
+            "this_month": 20,
+            "later": 5
+          }
+        }
+      ],
+      "thresholds": {
+        "hot": 70,
+        "warm": 40
+      },
+      "booking": {
+        "hot": "offer_call_slots",
+        "warm": "offer_call_slots",
+        "cold": "no_call_nurture",
+        "slots": [
+          "Tomorrow 12:30",
+          "Tomorrow 17:30"
+        ],
+        "reminders_hours_before": [
+          24,
+          1
+        ]
+      },
+      "follow_up": {
+        "unbooked_days": [
+          3,
+          7
+        ],
+        "cold_message": "Send one teardown of a similar account. No call push.",
+        "no_show": "same_day_rebook_once"
+      }
+    }
+  }
+}
