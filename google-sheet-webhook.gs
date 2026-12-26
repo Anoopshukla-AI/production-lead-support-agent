@@ -5,10 +5,12 @@
  * Columns A:P are the lead record. Q:S are reliability fields:
  * Q tenant_id, R idempotency_key, S captured_at_iso.
  *
- * Auth: set Script Properties WEBHOOK_SECRET + REQUIRE_AUTH=true for
- * server-to-server callers (n8n/Meta relay). The public demo form cannot
- * hold a secret, so it stays honeypot + validation + dedupe only; do not
- * point REQUIRE_AUTH at the public form or every form lead will fail.
+ * Auth: set Script Property WEBHOOK_SECRET. Status updates
+ * (action=update_status) always require a matching auth_token and are
+ * refused when no secret is set. REQUIRE_AUTH=true additionally requires
+ * the token on lead writes, for server-only deployments; never enable it
+ * on the public demo form path, which cannot hold a secret and relies on
+ * honeypot + validation + dedupe instead.
  */
 var SPREADSHEET_ID = 'REPLACE_WITH_YOUR_SHEET_ID';
 var SHEET_NAME = 'Leads';
@@ -56,6 +58,13 @@ function doPost(e) {
     // the row's tenant (column Q) or the update is refused: one tenant can
     // never change another tenant's lead.
     if (clean_(data.action, 40) === 'update_status') {
+      // Changing a lead's status is never a public operation. The
+      // idempotency key is predictable for n8n leads (derived from
+      // contact+source), so tenant+key alone is not authorisation.
+      if (!secret || clean_(data.auth_token, 200) !== secret) {
+        log_('auth_rejected_update_status', '', Date.now() - started);
+        return json_({ success: false, message: 'Unauthorized' });
+      }
       var updTenant = clean_(data.tenant_id, 80);
       var updKey = clean_(data.idempotency_key, 120);
       var updStatus = clean_(data.status, 40);
@@ -113,9 +122,18 @@ function doPost(e) {
       if (!sheet) throw new Error('Leads sheet not found');
 
       var existingRow = findByIdempotencyKey_(sheet, idempotencyKey);
+      if (!existingRow) {
+        // Key-only dedupe misses the same person submitting again with a
+        // fresh key (form resubmit, form + n8n). Same tenant + normalized
+        // contact + source inside a rolling 30 days is one lead.
+        existingRow = findDuplicateLead_(sheet, tenantId, contact, source);
+      }
       if (existingRow) {
         log_('duplicate_suppressed', tenantId, Date.now() - started);
         return json_({ success: true, duplicate: true, row: existingRow });
+      }
+      if (clean_(data.consent, 10) === 'yes') {
+        note = (note ? note + ' ' : '') + '[consent:yes]';
       }
 
       var now = new Date();
@@ -148,8 +166,10 @@ function doPost(e) {
       lock.releaseLock();
     }
   } catch (err) {
+    // Detail goes to the log tab only; callers get a generic message so
+    // sheet ids / script internals never leak in an error response.
     log_('error: ' + String(err && err.message || err), '', Date.now() - started);
-    return json_({ success: false, message: String(err && err.message || err) });
+    return json_({ success: false, message: 'Server error - lead not saved' });
   }
 }
 
@@ -163,6 +183,33 @@ function dedupeKey_(tenantId, contact, source) {
   return digest.map(function (b) {
     return ('0' + (b & 0xff).toString(16)).slice(-2);
   }).join('').slice(0, 32);
+}
+
+function normalizeContact_(contact) {
+  return contact.indexOf('@') >= 0
+    ? contact.toLowerCase()
+    : contact.replace(/\D/g, '').slice(-10);
+}
+
+function findDuplicateLead_(sheet, tenantId, contact, source) {
+  var last = sheet.getLastRow();
+  if (last < 2) return 0;
+  var rows = sheet.getRange(2, 1, last - 1, 19).getValues(); // A:S
+  var wanted = normalizeContact_(contact);
+  var cutoff = Date.now() - 30 * 86400 * 1000;
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (String(r[16] || '') !== tenantId) continue;              // Q tenant
+    if (String(r[6] || '').toLowerCase() !== source.toLowerCase()) continue; // G
+    if (normalizeContact_(String(r[2] || '')) !== wanted) continue;          // C
+    var captured = Date.parse(String(r[18] || ''));              // S ISO
+    if (isNaN(captured)) {
+      captured = Date.parse(String(r[0] || '').replace(' IST', '')
+        .replace(' ', 'T') + '+05:30');                          // A fallback
+    }
+    if (!isNaN(captured) && captured >= cutoff) return i + 2;
+  }
+  return 0;
 }
 
 function findByIdempotencyKey_(sheet, key) {
@@ -201,8 +248,9 @@ function clean_(value, maxLength) {
 }
 
 function looksLikeContact_(contact) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) ||
-    contact.replace(/\D/g, '').length >= 10;
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) return true;
+  var digits = contact.replace(/\D/g, '').length;
+  return digits >= 10 && digits <= 15; // E.164 maximum
 }
 
 function safeCell_(value) {

@@ -113,6 +113,9 @@ h1 .reply{display:block;color:var(--red)}
 .lead input,.lead select,.lead textarea{width:100%;margin-top:7px;padding:12px;background:var(--white);border:1.5px solid #171713;border-radius:0;color:#171713;text-transform:none;letter-spacing:0;font:16px Arial,Helvetica,sans-serif}
 .lead input:focus,.lead select:focus,.lead textarea:focus{outline:3px solid var(--lime);outline-offset:1px}
 .lead textarea{resize:vertical;min-height:72px}
+.lead input[type=checkbox]{width:auto;flex:none}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.lead label.consent{font:14px/1.45 Arial,Helvetica,sans-serif;letter-spacing:0;text-transform:none;color:#4d4a42}
 .lead .send{grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 .lead button{background:var(--red);color:white;border:1px solid var(--red);padding:14px 22px;cursor:pointer;font-weight:800}
 .lead button:hover:not(:disabled){background:#171713;border-color:#171713}
@@ -157,7 +160,7 @@ footer a{color:var(--lime)}
     <div class="kicker">Meta ad lead · Pune fitness coach</div>
     <h1><span class="time">11:42 pm.</span><span class="ask">She asks if it works.</span><span class="reply">Reply first.</span></h1>
     <p class="lede">Play the lead. Answer three questions. The system qualifies her, books a call or backs off, then writes the CRM row before she asks someone else.</p>
-    <p class="disclosure"><b>Simulation, sample data.</b> This is not a live WhatsApp number. Production runs in n8n on the official WhatsApp and Instagram APIs. The conversation and routing here are the part you are judging.</p>
+    <p class="disclosure"><b>Simulation, sample data.</b> This is not a live WhatsApp number. The production wiring runs in n8n; live WhatsApp and Instagram connect through Meta's official APIs after app review, which is still pending. The conversation and routing here are the part you are judging.</p>
     <div class="counts" aria-label="Demo scope">
       <div><b>3</b><span>Questions asked</span></div>
       <div><b>2</b><span>Slots offered</span></div>
@@ -208,12 +211,12 @@ footer a{color:var(--lime)}
       <p class="intro-copy">The chat is the visible part. These are the jobs that stop a booked lead turning into a spreadsheet mystery.</p>
     </div>
     <div class="rows">
-      <div class="rowline"><span class="no">01</span><b>Capture without losing the source</b><p>Meta ads, WhatsApp, Instagram and forms enter through three webhooks. Source and ad set stay attached to the lead.</p></div>
+      <div class="rowline"><span class="no">01</span><b>Capture without losing the source</b><p>Forms enter through a webhook today; WhatsApp and Instagram relays join it once Meta review clears. Source and ad set stay attached to the lead.</p></div>
       <div class="rowline"><span class="no">02</span><b>Qualify with reasons</b><p>Goal, budget and timeline produce a score your team can inspect. No black-box number.</p></div>
       <div class="rowline"><span class="no">03</span><b>Write the CRM row early</b><p>The row exists before the reply is attempted. Stage and next action change as answers arrive.</p></div>
-      <div class="rowline"><span class="no">04</span><b>Book, remind, recover</b><p>Two slots, confirmation, reminders a day and an hour before, then a rebook message after a no-show.</p></div>
-      <div class="rowline"><span class="no">05</span><b>Hand over cleanly</b><p>Ask for a person and the agent stops. The owner receives the transcript, so the lead does not repeat herself.</p></div>
-      <div class="rowline"><span class="no">06</span><b>Follow up, then stop</b><p>Unbooked leads receive proof on day 3 and one slot offer on day 7. After that, silence.</p></div>
+      <div class="rowline"><span class="no">04</span><b>Book, remind, recover</b><p>Two slots offered in the reply; a booking confirmation updates the CRM row to Booked. Reminder and rebook messages are configured per client once a messaging channel is live.</p></div>
+      <div class="rowline"><span class="no">05</span><b>Hand over cleanly</b><p>Ask for a person and the agent stops. The owner gets an alert with the lead's details, so nobody starts from zero.</p></div>
+      <div class="rowline"><span class="no">06</span><b>Follow up, then stop</b><p>On day 3 the system raises an owner task with the follow-up text ready. It never messages the customer on its own; the owner checks the CRM status first.</p></div>
     </div>
   </section>
 
@@ -227,19 +230,19 @@ footer a{color:var(--lime)}
         <button onclick="breakIt('bad')">Invalid number</button>
         <button onclick="breakIt('api')">CRM API goes down</button>
       </div>
-      <div id="breakOut"></div>
+      <div id="breakOut" role="status" aria-live="polite"></div>
     </div>
     <div class="build">
       <p class="section-label">The n8n run sheet</p>
-      <p>One importable workflow with 18 nodes. Credential nodes ship disabled. Add WhatsApp, CRM and calendar access, then test it against your own number.</p>
+      <p>One importable workflow, 30 nodes including the setup note. The core runs on form leads with a Google Sheet as CRM; only the two optional WhatsApp and Instagram send nodes ship disabled, until Meta review and a real number exist.</p>
       <div class="flow"><b>Meta / WhatsApp / Instagram / form</b>
 → normalize + tag source
 → duplicate check, 30-day memory
 → qualify + score with reasons
 → <b>CRM upsert</b>
 → reply on the same channel
-→ offer slots → reminders → rebook
-→ day-3 proof → day-7 slot offer
+→ offer slots → booking updates CRM
+→ day-3 owner follow-up task
 
 Any step fails → retry ×3
 → <b>owner alerted, lead already saved</b></div>
@@ -255,11 +258,11 @@ Any step fails → retry ×3
     </div>
     <form id="leadForm" novalidate>
       <label>Your name
-      <input name="name" autocomplete="name" required placeholder="Priya Sharma"></label>
+      <input name="name" autocomplete="name" required maxlength="120" placeholder="Priya Sharma"></label>
       <label>WhatsApp or email
-      <input name="contact" autocomplete="email" required placeholder="+91 … or you@company.com"></label>
+      <input name="contact" autocomplete="email" required maxlength="160" placeholder="+91 … or you@company.com"></label>
       <label>What do you sell?
-      <input name="business" required placeholder="Fitness coaching, clinic, agency…"></label>
+      <input name="business" required maxlength="200" placeholder="Fitness coaching, clinic, agency…"></label>
       <label>Leads a month, roughly
       <select name="volume" required>
         <option value="">Pick one</option>
@@ -270,10 +273,11 @@ Any step fails → retry ×3
         <option>Not running ads yet</option>
       </select></label>
       <label class="wide">Anything I should know? <span style="text-transform:none;font-weight:400">(optional)</span>
-      <textarea name="note" placeholder="Leads come on Instagram DM. Nobody replies after 8 pm…"></textarea></label>
-      <label class="wide" style="text-transform:none;font-weight:400;display:flex;gap:8px;align-items:flex-start">
+      <textarea name="note" maxlength="2000" placeholder="Leads come on Instagram DM. Nobody replies after 8 pm…"></textarea></label>
+      <label class="wide consent" style="display:flex;gap:8px;align-items:flex-start">
         <input type="checkbox" name="consent" value="yes" required style="margin-top:3px">
         <span>Contact me about this. I agree my name, contact, business and lead volume are stored in Anoop's lead sheet and email only to reply to this enquiry — never sold, never added to a mailing list. Ask <a href="mailto:an.oops@hotmail.com">an.oops@hotmail.com</a> to delete it any time.</span></label>
+      <label class="hp" aria-hidden="true">Leave this empty<input name="_gotcha" tabindex="-1" autocomplete="off"></label>
       <div class="send">
         <button type="submit" id="leadBtn">Send it to Anoop</button>
         <span id="leadMsg" role="status" aria-live="polite"></span>
@@ -324,14 +328,14 @@ function pick(o){
   step++;
   if(step===1)typingThen(()=>{
     msg('What are you putting into ads each month right now? A rough number is enough. I am checking fit, not auditing you.');
-    showOpts([['₹50k or more',35,'Budget can carry a funnel'],['₹15k to ₹50k',25,'Budget exists, needs care'],['Under ₹15k',10,'Paid budget is tight']]);
+    showOpts([['₹50k or more',35,'Budget can carry a funnel'],['₹20k to ₹50k',25,'Budget exists, needs care'],['Under ₹20k',10,'Paid budget is tight']]);
   });
   else if(step===2)typingThen(()=>{
     msg('Last question. If the numbers made sense, when would you want this live?');
-    showOpts([['This week',25,'Ready to move now'],['This month',15,'Serious, not rushed'],['No rush',5,'Timing is open']]);
+    showOpts([['This week',35,'Ready to move now'],['This month',20,'Serious, not rushed'],['No rush',5,'Timing is open']]);
   });
   else if(step===3){
-    const seg=score>=70?'hot':score>=45?'warm':'cold';
+    const seg=score>=70?'hot':score>=40?'warm':'cold';
     typingThen(()=>{
       if(seg==='hot'){
         msg('Then this fits. I have two founder slots tomorrow, 11:00 or 4:00. Which one suits you?');
@@ -339,11 +343,11 @@ function pick(o){
         showOpts([['Tomorrow 11:00',0],['Tomorrow 4:00',0],['Talk to a human instead',0]]);
       }else if(seg==='warm'){
         msg('You are close. I can hold tomorrow at 4:00, or send the six-minute breakdown first. Your call.');
-        verdict('Warm lead. Proof plus a slot.','Score '+score+' of 100. She receives the breakdown now and one useful follow-up on day 3.','Warm','Warm lead offered proof and a held slot.');
+        verdict('Warm lead. Proof plus a slot.','Score '+score+' of 100. She receives the breakdown now; on day 3 the owner gets a follow-up task, not an auto-message.','Warm','Warm lead offered proof and a held slot.');
         showOpts([['Hold tomorrow 4:00',0],['Send the breakdown first',0],['Talk to a human instead',0]]);
       }else{
         msg('Thanks for saying it straight. No call pitch from me. I will send the six-minute breakdown here. Reply CALL if it clicks.');
-        verdict('Cold lead. Back off.','Score '+score+' of 100. A call pitch now would waste the lead and the ad spend. Proof on day 3, one slot offer on day 7, then silence.','Nurture','Cold lead moved to proof-first nurture.');
+        verdict('Cold lead. Back off.','Score '+score+' of 100. A call pitch now would waste the lead and the ad spend. A day-3 owner follow-up task with proof ready to send, then silence unless she replies.','Nurture','Cold lead moved to proof-first nurture.');
         showOpts([['Send the breakdown',0],['Talk to a human instead',0]]);
       }
     });
@@ -352,16 +356,16 @@ function pick(o){
     typingThen(()=>{
       if(o[0].includes('human')){
         msg('Done. I have paused the agent and handed this chat to Anoop with everything you told me. You will not repeat a word of it.');
-        sys('Owner alerted · transcript attached · agent paused');
-        verdict('Human has it now.','The agent stops as soon as a person is requested. The transcript travels with the handover.','Handover','Owner alerted. Agent paused.');
+        sys('Owner alerted · answers attached · agent paused');
+        verdict('Human has it now.','The agent stops as soon as a person is requested. Her answers travel with the handover.','Handover','Owner alerted. Agent paused.');
       }else if(o[0].includes('Tomorrow')||o[0].includes('Hold')){
         msg('Booked. Confirmation is on its way. I will remind you a day before and an hour before. Reply here if you need to move it.');
-        sys('CRM: BOOKED · reminders queued · source: Meta ad');
-        verdict('Booked. Reminders queued.','Confirmation, two reminders, a rebook message after a no-show, and a CRM row that knows which ad produced her.','Booked','Call booked. CRM and reminders updated.');
+        sys('CRM: BOOKED · source: Meta ad · owner alerted');
+        verdict('Booked. Reminders queued.','The CRM row flips to Booked and knows which ad produced her. Reminders run once a messaging channel is live.','Booked','Call booked. CRM and reminders updated.');
       }else{
         msg('Sent. Six minutes, no fluff. Reply CALL whenever you want a slot.');
-        sys('CRM: NURTURE · day-3 proof queued · day-7 slot offer queued');
-        verdict('Nurture, with an exit.','Two follow-ups, then the system stops. A lead system that cannot stop messaging becomes a liability.','Nurture','Breakdown sent. Two follow-ups queued.');
+        sys('CRM: NURTURE · day-3 owner follow-up task queued');
+        verdict('Nurture, with an exit.','One owner-checked follow-up, then the system stops. A lead system that cannot stop messaging becomes a liability.','Nurture','Breakdown sent. Two follow-ups queued.');
       }
       showOpts([['Run it again, answer differently',0]]);
       opts.firstChild.onclick=reset;
@@ -393,14 +397,24 @@ document.getElementById('leadForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const f=e.target,btn=document.getElementById('leadBtn'),out=document.getElementById('leadMsg');
   const d=Object.fromEntries(new FormData(f));
-  if(d.consent!=='yes'){out.className='err';out.textContent='Tick the consent box first — your details are only used to reply.';return;}
   if(!d.name.trim()||!d.contact.trim()||!d.business.trim()||!d.volume){
     out.className='err';out.textContent='Four things: name, contact, business, lead volume.';return;
   }
-  const looksLikeContact=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contact.trim())||d.contact.replace(/\D/g,'').length>=10;
+  const digits=d.contact.replace(/\D/g,'').length;
+  const looksLikeContact=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contact.trim())||(digits>=10&&digits<=15);
   if(!looksLikeContact){out.className='err';out.textContent='That contact does not look reachable. Check the number or email.';return}
+  if(d.consent!=='yes'){out.className='err';out.textContent='Tick the consent box first — your details are only used to reply.';return;}
   btn.disabled=true;btn.textContent='Sending…';out.className='';out.textContent='';
-  const payload={...d,email:d.contact.includes('@')?d.contact.trim():'',_subject:'Lead Agent demo lead: '+d.name+' ('+d.business+')',_gotcha:'',source:'lead-agent demo',demo_score:score||'did not finish demo',demo_reasons:reasons.map(r=>r[0]).join('; ')||'none',page_url:location.href,submitted_at:new Date().toISOString(),tenant_id:'build-automations',idempotency_key:(crypto.randomUUID?crypto.randomUUID():'lead-'+Date.now()+'-'+Math.random().toString(36).slice(2))};
+  // Same person + same source + same 30-day bucket = same key, so a
+  // resubmit is recognised as the same lead instead of a second row.
+  const normContact=d.contact.includes('@')?d.contact.trim().toLowerCase():d.contact.replace(/\D/g,'').slice(-10);
+  const bucket=Math.floor(Date.now()/(30*864e5));
+  let idemKey='lead-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+  try{
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('build-automations|'+normContact+'|lead-agent demo|'+bucket));
+    idemKey='form-'+[...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32);
+  }catch(e){/* insecure context: random key, sheet contact-dedupe still applies */}
+  const payload={...d,email:d.contact.includes('@')?d.contact.trim():'',_subject:'Lead Agent demo lead: '+d.name+' ('+d.business+')',source:'lead-agent demo',demo_score:score||'did not finish demo',demo_reasons:reasons.map(r=>r[0]).join('; ')||'none',page_url:location.href,submitted_at:new Date().toISOString(),tenant_id:'build-automations',idempotency_key:idemKey};
   try{
     const sendEmail=async()=>{
       const r=await fetch('https://flowform.to/an.oops@hotmail.com',{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(payload)});
@@ -411,9 +425,12 @@ document.getElementById('leadForm').addEventListener('submit',async e=>{
       if(!LEAD_SHEET_ENDPOINT)throw new Error('sheet endpoint not configured');
       await fetch(LEAD_SHEET_ENDPOINT,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)});
     };
-    const verifySheet=()=>new Promise(res=>{let tries=0;const attempt=()=>{const cb='leadVerify'+Date.now();const s=document.createElement('script');let done=false;
-      window[cb]=j=>{done=true;delete window[cb];s.remove();if(j&&j.found)res(true);else if(++tries<3)setTimeout(attempt,1500);else res(false);};
-      s.onerror=()=>{if(!done){delete window[cb];s.remove();if(++tries<3)setTimeout(attempt,1500);else res(false);}};
+    const verifySheet=()=>new Promise(res=>{let tries=0;const attempt=()=>{const cb='leadVerify'+Date.now()+'_'+tries;const s=document.createElement('script');let done=false;
+      const finish=found=>{if(done)return;done=true;clearTimeout(timer);delete window[cb];s.remove();
+        if(found)res(true);else if(++tries<3)setTimeout(attempt,1500);else res(false);};
+      const timer=setTimeout(()=>finish(false),4000);
+      window[cb]=j=>finish(!!(j&&j.found));
+      s.onerror=()=>finish(false);
       s.src=LEAD_SHEET_ENDPOINT+'?action=verify&key='+encodeURIComponent(payload.idempotency_key)+'&callback='+cb;document.body.appendChild(s);};attempt();});
     const results=await Promise.allSettled([sendEmail(),saveSheet()]);
     if(results.every(r=>r.status==='rejected'))throw new Error('lead save failed');

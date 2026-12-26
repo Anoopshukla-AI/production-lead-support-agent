@@ -3,7 +3,7 @@
  "nodes": [
   {
    "parameters": {
-    "content": "AI Lead Recovery System v4 \u2014 OPERATIONAL CORE runs on import: form webhook -> tenant-scoped dedupe -> config qualification -> Google Sheets CRM (Apps Script webhook) -> owner notify -> acknowledgement/slots payload -> follow-up.\n\nSET ENV VARS (n8n): LEAD_SHEET_WEBHOOK_URL (Apps Script /exec), LEAD_OWNER_NOTIFY_URL (Slack/Telegram/email-relay webhook, optional), LEAD_TENANT_ID, LEAD_VERTICAL (fitness_coach|real_estate|recruitment|marketing_agency), LEAD_BUSINESS_NAME, LEAD_OWNER_EMAIL.\n\nOPTIONAL, disabled on purpose: WhatsApp/Instagram send nodes. Enable only after Meta app review + real number + opt-in. Core never depends on them.\nDuplicate = existing lead kept, no second reply, owner told. Invalid contact = manual review, never messaged.",
+    "content": "AI Lead Recovery System v4 - OPERATIONAL CORE: form webhook -> tenant-scoped dedupe -> config qualification -> Google Sheets CRM (Apps Script webhook) -> owner notify -> acknowledgement/slots payload -> day-3 follow-up owner task (never auto-messages the customer).\n\nSET ENV VARS (n8n): LEAD_SHEET_WEBHOOK_URL (Apps Script /exec), LEAD_SHEET_SECRET (must match Apps Script Script Property WEBHOOK_SECRET; required for booking status updates), LEAD_OWNER_NOTIFY_URL (Slack/Telegram/email-relay webhook, optional), LEAD_TENANT_ID, LEAD_VERTICAL (fitness_coach|real_estate|recruitment|marketing_agency), LEAD_BUSINESS_NAME, LEAD_OWNER_EMAIL. When LEAD_TENANT_ID / LEAD_VERTICAL are set they win over request-body values, so a caller cannot spoof another tenant.\n\nBEFORE ACTIVATING: turn on Header Auth on every Webhook node (n8n UI) and keep the workflow in production mode with a persistent database, or the day-3 Wait will not resume reliably. Test executions are not proof.\n\nOPTIONAL, disabled and unwired on purpose: WhatsApp/Instagram send nodes. Enable only after Meta app review + real number + opt-in, add the Meta credential/header in n8n, then wire from 'Build acknowledgement + slots'. Core never depends on them; live WhatsApp/Instagram is NOT connected by importing this file.\nDuplicate = existing lead kept, no second reply, owner told. Invalid contact = manual review, never messaged. Pipeline: NEW -> QUALIFIED -> OWNER_REVIEW -> FOLLOW_UP_DUE -> CONTACTED -> CONVERTED/LOST.",
     "height": 300,
     "width": 640
    },
@@ -82,7 +82,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// One shape for every channel. Tenant is mandatory: it scopes dedupe and CRM rows.\nconst b=$input.first().json.body||$input.first().json;\nconst channel=b.channel||'form';\nreturn [{json:{\n  tenant_id:(b.tenant_id||$env.LEAD_TENANT_ID||'default-tenant').toString().trim().toLowerCase(),\n  vertical:b.vertical||$env.LEAD_VERTICAL||'fitness_coach',\n  name:b.name||b.profile_name||'Unknown',\n  contact:(b.contact||b.phone||b.wa_id||b.email||'').toString().trim(),\n  email:b.email||'', phone:b.phone||b.wa_id||'',\n  business:b.business||'', volume:b.volume||b.leads_per_month||'',\n  message:b.message||b.text||b.note||'',\n  answers:(b.answers&&typeof b.answers==='object')?b.answers:{},\n  channel, source:b.source||b.campaign||channel, adset:b.adset||'',\n  opt_in:b.opt_in===true||b.opt_in==='yes',\n  received_at:new Date().toISOString()\n}}];"
+    "jsCode": "// One shape for every channel. Tenant scopes dedupe and CRM rows; the env\n// tenant wins over the body so a caller cannot write into another tenant.\nconst b=$input.first().json.body||$input.first().json;\nconst channel=b.channel||'form';\nreturn [{json:{\n  tenant_id:($env.LEAD_TENANT_ID||b.tenant_id||'default-tenant').toString().trim().toLowerCase(),\n  vertical:$env.LEAD_VERTICAL||b.vertical||'fitness_coach',\n  name:b.name||b.profile_name||'Unknown',\n  contact:(b.contact||b.phone||b.wa_id||b.email||'').toString().trim(),\n  email:b.email||'', phone:b.phone||b.wa_id||'',\n  business:b.business||'', volume:b.volume||b.leads_per_month||'',\n  message:b.message||b.text||b.note||'',\n  answers:(b.answers&&typeof b.answers==='object')?b.answers:{},\n  channel, source:b.source||b.campaign||channel, adset:b.adset||'',\n  opt_in:b.opt_in===true||b.opt_in==='yes',\n  received_at:new Date().toISOString(),pipeline_state:'NEW'\n}}];"
    },
    "id": "normalize-+-tenant-+-source-tag",
    "name": "Normalize + tenant + source tag",
@@ -109,7 +109,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Dedupe key is TENANT-SCOPED: tenant|normalized contact|source|30-day bucket.\n// Two businesses can never merge each other's leads. Static data is a fast\n// pre-check only; the Sheets webhook re-checks under lock and is the truth\n// under concurrent requests.\nconst l=$input.first().json;\nconst norm=l.contact.includes('@')?l.contact.toLowerCase():l.contact.replace(/\\D/g,'').slice(-10);\nconst bucket=Math.floor(Date.now()/(30*864e5));\nconst raw=[l.tenant_id,norm,(l.source||'').toLowerCase(),bucket].join('|');\nlet h=0;for(const c of raw){h=((h<<5)-h+c.charCodeAt(0))|0}\nconst idempotency_key='n8n-'+Math.abs(h).toString(16)+'-'+bucket;\nconst seen=$getWorkflowStaticData('global');\nseen.tenants=seen.tenants||{}; seen.tenants[l.tenant_id]=seen.tenants[l.tenant_id]||{};\nconst mine=seen.tenants[l.tenant_id];\nconst dup=!!mine[idempotency_key];\nconst invalid=!norm||(l.contact.includes('@')&&!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(l.contact))\n  ||(!l.contact.includes('@')&&norm.length<10);\nlet status,duplicate_action;\nif(invalid){status='invalid_contact';duplicate_action='manual_review_never_messaged';}\nelse if(dup){status='duplicate_merged';duplicate_action='existing_lead_kept_no_second_reply_owner_told';}\nelse{status='new_lead';duplicate_action='none';mine[idempotency_key]=Date.now();}\nreturn [{json:{...l,idempotency_key,status,duplicate_action}}];"
+    "jsCode": "// Dedupe key is TENANT-SCOPED: tenant|normalized contact|source|30-day bucket.\n// Two businesses can never merge each other's leads. Static data is a fast\n// pre-check only; the Sheets webhook re-checks contact+tenant+source under\n// lock (rolling 30 days) and is the truth under concurrent requests.\nconst l=$input.first().json;\nconst digits=l.contact.replace(/\\D/g,'');\nconst norm=l.contact.includes('@')?l.contact.toLowerCase():digits.slice(-10);\nconst bucket=Math.floor(Date.now()/(30*864e5));\nconst raw=[l.tenant_id,norm,(l.source||'').toLowerCase(),bucket].join('|');\n// Two independent 32-bit hashes: a single 32-bit hash collides often enough\n// at volume that a real lead could be suppressed as someone else's duplicate.\nlet h1=0,h2=0x811c9dc5;\nfor(const c of raw){const k=c.charCodeAt(0);h1=((h1<<5)-h1+k)|0;h2=Math.imul(h2^k,0x01000193);}\nconst idempotency_key='n8n-'+(h1>>>0).toString(16)+(h2>>>0).toString(16)+'-'+bucket;\nconst seen=$getWorkflowStaticData('global');\nseen.tenants=seen.tenants||{}; seen.tenants[l.tenant_id]=seen.tenants[l.tenant_id]||{};\nconst mine=seen.tenants[l.tenant_id];\nconst cutoff=Date.now()-30*864e5;\nfor(const k of Object.keys(mine)){if(mine[k]<cutoff)delete mine[k];}\nconst dup=!!mine[idempotency_key];\nconst invalid=!norm||(l.contact.includes('@')&&!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(l.contact))\n  ||(!l.contact.includes('@')&&(digits.length<10||digits.length>15));\nlet status,duplicate_action;\nif(invalid){status='invalid_contact';duplicate_action='manual_review_never_messaged';}\nelse if(dup){status='duplicate_merged';duplicate_action='existing_lead_kept_no_second_reply_owner_told';}\nelse{status='new_lead';duplicate_action='none';mine[idempotency_key]=Date.now();}\nreturn [{json:{...l,idempotency_key,status,duplicate_action}}];"
    },
    "id": "validate-+-tenant-duplicate-check",
    "name": "Validate + tenant duplicate check",
@@ -150,7 +150,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Defined duplicate path (audit fix): nothing is silently dropped.\n// duplicate_merged -> existing CRM row kept, NO second acknowledgement,\n// owner notified below. invalid_contact -> manual review queue, never messaged.\nconst l=$input.first().json;\nreturn [{json:{...l,respond_status:l.status,respond_action:l.duplicate_action,\n  owner_alert:l.status==='duplicate_merged'\n    ?'Duplicate lead suppressed for '+l.contact+' (existing row kept)'\n    :'Invalid contact needs manual review: '+l.contact}}];"
+    "jsCode": "// Defined duplicate path (audit fix): nothing is silently dropped.\n// duplicate_merged -> existing CRM row kept, NO second acknowledgement,\n// owner notified below. invalid_contact -> manual review queue, never messaged.\nconst l=$input.first().json;\nreturn [{json:{...l,respond_status:l.status,respond_action:l.duplicate_action,pipeline_state:'OWNER_REVIEW',\n  owner_alert:l.status==='duplicate_merged'\n    ?'Duplicate lead suppressed for '+l.contact+' (existing row kept)'\n    :'Invalid contact needs manual review: '+l.contact}}];"
    },
    "id": "duplicate-or-invalid---defined-response",
    "name": "Duplicate or invalid - defined response",
@@ -163,7 +163,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Config-driven scoring (config/verticals.json). Unknown/unanswered = 0,\n// never guessed from keywords. No answers yet -> ask the vertical's questions.\nconst l=$input.first().json;const cfg=l.vertical_config;\nlet score=0;const reasons=[];\nfor(const q of cfg.questions){\n  const picked=l.answers[q.id];\n  const pts=(picked&&q.options[picked])||0;\n  score+=pts;reasons.push(q.id+'='+(picked||'unanswered')+' (+'+pts+')');\n}\nconst segment=score>=cfg.thresholds.hot?'HOT':score>=cfg.thresholds.warm?'WARM':'COLD';\nconst booking_action=cfg.booking[segment.toLowerCase()];\nconst answered=Object.keys(l.answers).length>0;\nreturn [{json:{...l,score,segment,score_reasons:reasons,booking_action,\n  slots:answered&&booking_action.startsWith('offer')?cfg.booking.slots:[],\n  questions_to_ask:answered?[]:cfg.questions.map(q=>({id:q.id,ask:q.ask,options:Object.keys(q.options)})),\n  next_action:!answered?'ask_qualification_questions'\n    :segment==='COLD'?'nurture_no_call_push':'offer_booking_slots'}}];"
+    "jsCode": "// Config-driven scoring (config/verticals.json). Unknown/unanswered = 0,\n// never guessed from keywords. No answers yet -> ask the vertical's questions.\nconst l=$input.first().json;const cfg=l.vertical_config;\nlet score=0;const reasons=[];\nfor(const q of cfg.questions){\n  const picked=l.answers[q.id];\n  const pts=(picked&&q.options[picked])||0;\n  score+=pts;reasons.push(q.id+'='+(picked||'unanswered')+' (+'+pts+')');\n}\nconst segment=score>=cfg.thresholds.hot?'HOT':score>=cfg.thresholds.warm?'WARM':'COLD';\nconst booking_action=cfg.booking[segment.toLowerCase()];\nconst answered=cfg.questions.some(q=>q.options[l.answers[q.id]]!==undefined);\nreturn [{json:{...l,score,segment,score_reasons:reasons,booking_action,pipeline_state:'QUALIFIED',\n  slots:answered&&booking_action.startsWith('offer')?cfg.booking.slots:[],\n  questions_to_ask:answered?[]:cfg.questions.map(q=>({id:q.id,ask:q.ask,options:Object.keys(q.options)})),\n  next_action:!answered?'ask_qualification_questions'\n    :segment==='COLD'?'nurture_no_call_push':'offer_booking_slots'}}];"
    },
    "id": "qualify---config-driven",
    "name": "Qualify - config driven",
@@ -181,7 +181,7 @@
     "sendBody": true,
     "contentType": "json",
     "specifyBody": "json",
-    "jsonBody": "={{ JSON.stringify({name:$json.name,contact:$json.contact,business:$json.business||$json.vertical,volume:$json.volume||'n/a',note:$json.message,source:$json.source,demo_score:$json.score,demo_reasons:$json.score_reasons.join('; '),tenant_id:$json.tenant_id,idempotency_key:$json.idempotency_key}) }}",
+    "jsonBody": "={{ JSON.stringify({name:$json.name,contact:$json.contact,business:$json.business||$json.vertical,volume:$json.volume||'n/a',note:($json.message||'')+' [opt_in:'+($json.opt_in?'yes':'no')+']',source:$json.source,demo_score:$json.score,demo_reasons:$json.score_reasons.join('; '),tenant_id:$json.tenant_id,idempotency_key:$json.idempotency_key,auth_token:$env.LEAD_SHEET_SECRET||''}) }}",
     "options": {
      "timeout": 15000
     }
@@ -217,7 +217,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// Channel-agnostic reply payload. Form leads get it in the webhook response;\n// WhatsApp/Instagram send nodes (optional, disabled) consume the same text.\nconst l=$input.first().json;\nlet text;\nif(l.next_action==='ask_qualification_questions')\n  text='Thanks '+l.name+', got it. Quick questions so we route you right: '+l.questions_to_ask.map(q=>q.ask).join(' ');\nelse if(l.slots.length)\n  text='Thanks '+l.name+', you qualify. Pick a slot: '+l.slots.join(' or ')+'.';\nelse\n  text='Thanks '+l.name+', noted. We will send something useful first, no call push.';\nreturn [{json:{...l,ack_text:text,respond_status:'accepted',\n  respond_action:l.next_action,owner_alert:'New '+l.segment+' lead ('+l.score+') '+l.name+' '+l.contact+' via '+l.source}}];"
+    "jsCode": "// Channel-agnostic reply payload. Form leads get it in the webhook response;\n// WhatsApp/Instagram send nodes (optional, disabled) consume the same text.\nconst l=$input.first().json;\nlet text;\nif(l.next_action==='ask_qualification_questions')\n  text='Thanks '+l.name+', got it. Quick questions so we route you right: '+l.questions_to_ask.map(q=>q.ask).join(' ');\nelse if(l.slots.length)\n  text='Thanks '+l.name+', you qualify. Pick a slot: '+l.slots.join(' or ')+'.';\nelse\n  text='Thanks '+l.name+', noted. We will send something useful first, no call push.';\nreturn [{json:{...l,ack_text:text,respond_status:'accepted',pipeline_state:'OWNER_REVIEW',\n  respond_action:l.next_action,owner_alert:'New '+l.segment+' lead ('+l.score+') '+l.name+' '+l.contact+' via '+l.source}}];"
    },
    "id": "build-acknowledgement-+-slots",
    "name": "Build acknowledgement + slots",
@@ -337,7 +337,7 @@
   },
   {
    "parameters": {
-    "jsCode": "// CRM write failed after 3 retries: lead is NOT lost silently. Response says\n// retry, owner alert payload is built, execution log keeps the payload.\nconst prev=$('Qualify - config driven').first().json;\nreturn [{json:{...prev,respond_status:'crm_write_failed_retry',\n  respond_action:'owner_alerted_manual_follow_up',\n  owner_alert:'URGENT CRM write failed for '+prev.name+' '+prev.contact+' - manual follow-up'}}];"
+    "jsCode": "// CRM write failed after 3 retries: lead is NOT lost silently. Response says\n// retry, owner alert payload is built, execution log keeps the payload.\nconst prev=$('Qualify - config driven').first().json;\nreturn [{json:{...prev,respond_status:'crm_write_failed_retry',\n  respond_action:'owner_alerted_manual_follow_up',pipeline_state:'OWNER_REVIEW',\n  owner_alert:'URGENT CRM write failed for '+prev.name+' '+prev.contact+' - manual follow-up'}}];"
    },
    "id": "error---lead-state-+-owner-alert-payload",
    "name": "Error - lead state + owner alert payload",
@@ -366,7 +366,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const l=$input.first().json;const cfg=l.vertical_config;\nreturn [{json:{...l,respond_status:'follow_up_due',\n  owner_alert:'Follow-up due: '+l.name+' '+l.contact+' ('+l.segment+') - '\n    +(l.segment==='COLD'?cfg.follow_up.cold_message:'offer slots again: '+cfg.booking.slots.join(' / '))}}];"
+    "jsCode": "const l=$input.first().json;const cfg=l.vertical_config;\nreturn [{json:{...l,respond_status:'follow_up_due',pipeline_state:'FOLLOW_UP_DUE',\n  owner_alert:'Follow-up due: '+l.name+' '+l.contact+' ('+l.segment+') - '\n    +(l.segment==='COLD'?cfg.follow_up.cold_message:'offer slots again: '+cfg.booking.slots.join(' / '))}}];"
    },
    "id": "follow-up-payload",
    "name": "Follow-up payload",
@@ -379,7 +379,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const b=$input.first().json.body||$input.first().json;\nreturn [{json:{tenant_id:(b.tenant_id||$env.LEAD_TENANT_ID||'default-tenant').toString().toLowerCase(),\n  idempotency_key:b.idempotency_key||'',slot:b.slot||'',\n  SHEET_WEBHOOK_URL:$env.LEAD_SHEET_WEBHOOK_URL||'',\n  OWNER_NOTIFY_URL:$env.LEAD_OWNER_NOTIFY_URL||'',contact:b.contact||'',name:b.name||''}}];"
+    "jsCode": "const b=$input.first().json.body||$input.first().json;\nreturn [{json:{tenant_id:($env.LEAD_TENANT_ID||b.tenant_id||'default-tenant').toString().toLowerCase(),\n  idempotency_key:b.idempotency_key||'',slot:b.slot||'',\n  SHEET_WEBHOOK_URL:$env.LEAD_SHEET_WEBHOOK_URL||'',\n  OWNER_NOTIFY_URL:$env.LEAD_OWNER_NOTIFY_URL||'',contact:b.contact||'',name:b.name||''}}];"
    },
    "id": "booking---normalize",
    "name": "Booking - normalize",
@@ -397,7 +397,7 @@
     "sendBody": true,
     "contentType": "json",
     "specifyBody": "json",
-    "jsonBody": "={{ JSON.stringify({action:'update_status',tenant_id:$json.tenant_id,idempotency_key:$json.idempotency_key,status:'Booked',next_action:'Reminder before '+$json.slot}) }}",
+    "jsonBody": "={{ JSON.stringify({action:'update_status',tenant_id:$json.tenant_id,idempotency_key:$json.idempotency_key,status:'Booked',next_action:'Reminder before '+$json.slot,auth_token:$env.LEAD_SHEET_SECRET||''}) }}",
     "options": {
      "timeout": 15000
     }
@@ -418,7 +418,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const prev=$('Booking - normalize').first().json;const r=$input.first().json;\nreturn [{json:{...prev,respond_status:r.success?'booked':'booking_update_failed',\n  respond_action:r.success?'reminders_scheduled':'owner_manual_check',\n  owner_alert:'Booking '+(r.success?'confirmed':'UPDATE FAILED')+': '+prev.name+' '+prev.slot}}];"
+    "jsCode": "const prev=$('Booking - normalize').first().json;const r=$input.first().json;\nreturn [{json:{...prev,respond_status:r.success?'booked':'booking_update_failed',\n  respond_action:r.success?'reminders_scheduled':'owner_manual_check',\n  pipeline_state:r.success?'CONVERTED':'OWNER_REVIEW',\n  owner_alert:'Booking '+(r.success?'confirmed':'UPDATE FAILED')+': '+prev.name+' '+prev.slot}}];"
    },
    "id": "booking-confirmed-response",
    "name": "Booking confirmed response",
@@ -432,7 +432,7 @@
   {
    "parameters": {
     "respondWith": "json",
-    "responseBody": "={{ JSON.stringify({status:$json.respond_status,action:$json.respond_action,segment:$json.segment||null,score:$json.score??null,slots:$json.slots||[],ack:$json.ack_text||null,crm_row:$json.crm_row||null}) }}"
+    "responseBody": "={{ JSON.stringify({status:$('Owner notify configured?').first().json.respond_status,action:$('Owner notify configured?').first().json.respond_action,segment:$('Owner notify configured?').first().json.segment||null,score:$('Owner notify configured?').first().json.score??null,slots:$('Owner notify configured?').first().json.slots||[],ack:$('Owner notify configured?').first().json.ack_text||null,crm_row:$('Owner notify configured?').first().json.crm_row||null,idempotency_key:$('Owner notify configured?').first().json.idempotency_key||null,pipeline_state:$('Owner notify configured?').first().json.pipeline_state||null}) }}"
    },
    "id": "respond-to-webhook",
    "name": "Respond to webhook",
@@ -445,7 +445,7 @@
   },
   {
    "parameters": {
-    "jsCode": "const l=$input.first().json;\n// Day-3 gate: CRM status is not re-read here, so this never auto-messages\n// the customer. It creates an owner task; customer send needs the channel\n// node enabled (Meta review) plus a status check against the CRM first.\nreturn [{json:{...l,audience:'owner_task',customer_auto_send:false,\n  owner_alert:(l.owner_alert||'Follow-up due')+' | Check CRM status before messaging: skip if Booked/Won/Lost.'}}];"
+    "jsCode": "const l=$input.first().json;\n// Day-3 gate: CRM status is not re-read here, so this never auto-messages\n// the customer. It creates an owner task; customer send needs the channel\n// node enabled (Meta review) plus a status check against the CRM first.\nreturn [{json:{...l,audience:'owner_task',customer_auto_send:false,pipeline_state:'FOLLOW_UP_DUE',\n  owner_alert:(l.owner_alert||'Follow-up due')+' | Check CRM status before messaging: skip if Booked/Won/Lost.'}}];"
    },
    "id": "follow-up-gate",
    "name": "Follow-up gate - owner task only",
@@ -454,6 +454,73 @@
    "position": [
     2800,
     520
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true
+     },
+     "conditions": [
+      {
+       "leftValue": "={{$json.OWNER_NOTIFY_URL}}",
+       "rightValue": "",
+       "operator": {
+        "type": "string",
+        "operation": "notEmpty"
+       }
+      }
+     ],
+     "combinator": "and"
+    }
+   },
+   "id": "follow-up-owner-notify-configured",
+   "name": "Follow-up owner notify configured?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2,
+   "position": [
+    3080,
+    520
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "={{$json.OWNER_NOTIFY_URL}}",
+    "sendBody": true,
+    "contentType": "json",
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify({text:$json.owner_alert,tenant_id:$json.tenant_id,status:$json.respond_status,segment:$json.segment||null,score:$json.score||null,contact:$json.contact,audience:'owner_task',customer_auto_send:false,pipeline_state:'FOLLOW_UP_DUE'}) }}",
+    "options": {
+     "timeout": 10000
+    }
+   },
+   "id": "notify-owner---follow-up-task",
+   "name": "Notify owner - follow-up task",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 2,
+   "position": [
+    3340,
+    440
+   ],
+   "notes": "Point LEAD_OWNER_NOTIFY_URL at Slack/Telegram/email-relay. No credential node needed.",
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 2000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const l=$input.first().json;\nreturn [{json:{...l,owner_notify:'skipped_LEAD_OWNER_NOTIFY_URL_not_set',owner_alert_text:l.owner_alert}}];"
+   },
+   "id": "follow-up-notify-skipped---logged",
+   "name": "Follow-up notify skipped - logged",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3340,
+    620
    ]
   }
  ],
@@ -744,7 +811,25 @@
    "main": [
     [
      {
-      "node": "Owner notify configured?",
+      "node": "Follow-up owner notify configured?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Follow-up owner notify configured?": {
+   "main": [
+    [
+     {
+      "node": "Notify owner - follow-up task",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Follow-up notify skipped - logged",
       "type": "main",
       "index": 0
      }
