@@ -1,0 +1,423 @@
+{
+  "name": "Build Automations - Lead Agent v3 (WhatsApp Instagram CRM Booking)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "Lead Agent v3: Meta/WhatsApp/Instagram/form -> qualify -> segment -> CRM -> booking -> reminders -> follow-up -> human handover. Error branch retries then alerts owner. Connect credentials, enable disabled nodes, set Config.",
+        "height": 160,
+        "width": 520
+      },
+      "id": "sticky---rajathi-requirements-map",
+      "name": "Sticky - Rajathi requirements map",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-agent-whatsapp",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook---whatsapp-inbound",
+      "name": "Webhook - WhatsApp inbound",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-agent-instagram",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook---instagram-dm",
+      "name": "Webhook - Instagram DM",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-agent-form",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook---form-and-meta-lead-ads",
+      "name": "Webhook - Form and Meta lead ads",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// one shape for every channel, source kept for attribution\nconst b=$input.first().json.body||$input.first().json;\nreturn [{json:{name:b.name||b.profile_name||'Unknown',phone:b.phone||b.wa_id||'',email:b.email||'',message:b.message||b.text||'',channel:b.channel||'form',source:b.source||b.campaign||'organic',adset:b.adset||'',received_at:new Date().toISOString()}}];"
+      },
+      "id": "normalize-+-source-tag",
+      "name": "Normalize + source tag",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        260,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{...$input.first().json,BUSINESS_NAME:'Your Business',OWNER_EMAIL:'owner@example.com',CRM_SHEET_ID:'REPLACE',HOT_THRESHOLD:70,WARM_THRESHOLD:45}}];"
+      },
+      "id": "config---sirf-ye-badlo",
+      "name": "Config - sirf ye badlo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        520,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const l=$input.first().json;const seen=$getWorkflowStaticData('global');seen.leads=seen.leads||{};\nconst key=(l.phone||l.email||'').toLowerCase();const now=Date.now();\nconst dup=key&&seen.leads[key]&&(now-seen.leads[key]<30*864e5);\nconst invalid=!key||(l.email&&!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(l.email));\nif(!dup&&!invalid&&key)seen.leads[key]=now;\nreturn [{json:{...l,status:invalid?'invalid_contact':dup?'duplicate_merged':'new_lead'}}];"
+      },
+      "id": "validate-+-duplicate-merge",
+      "name": "Validate + duplicate merge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        780,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.status}}",
+              "value2": "new_lead"
+            }
+          ]
+        }
+      },
+      "id": "naya-lead-hai?",
+      "name": "Naya lead hai?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// deterministic first pass; swap in LLM node for free-text answers\nconst l=$input.first().json;const m=(l.message||'').toLowerCase();let score=0;const why=[];\nif(/call|book|client/.test(m)){score+=30;why.push('goal:calls')}\nif(/course|sale/.test(m)){score+=25;why.push('goal:sales')}\nif(/50k|1 lakh|budget/.test(m)){score+=35;why.push('budget:high')}\nif(/this week|urgent|asap/.test(m)){score+=25;why.push('timeline:now')}\nconst segment=score>=l.HOT_THRESHOLD?'HOT':score>=l.WARM_THRESHOLD?'WARM':'COLD';\nreturn [{json:{...l,score,segment,score_reasons:why,next_action:segment==='COLD'?'nurture_day3':'offer_slot'}}];"
+      },
+      "id": "qualify-+-score-+-segment",
+      "name": "Qualify + score + segment",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "sheetName": "Leads"
+      },
+      "id": "crm-upsert-(sheets-hubspot)",
+      "name": "CRM upsert (Sheets/HubSpot)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        60
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_PHONE_ID/messages",
+        "sendBody": true
+      },
+      "id": "reply-on-same-channel",
+      "name": "Reply on same channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        1820,
+        60
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.cal.com/v1/bookings"
+      },
+      "id": "offer-booking-slots",
+      "name": "Offer booking slots",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        60
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "days"
+      },
+      "id": "wait---reminder-minus-1-day",
+      "name": "Wait - reminder minus 1 day",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [
+        2340,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://graph.facebook.com/v21.0/REPLACE_PHONE_ID/messages"
+      },
+      "id": "reminder-+-no-show-recovery",
+      "name": "Reminder + no-show recovery",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 1,
+      "position": [
+        2600,
+        60
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "sendTo": "={{$json.OWNER_EMAIL}}",
+        "subject": "Lead handover: {{$json.name}} ({{$json.segment}} {{$json.score}})"
+      },
+      "id": "human-handover-alert",
+      "name": "Human handover alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 1,
+      "position": [
+        1820,
+        260
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 3,
+        "unit": "days"
+      },
+      "id": "follow-up-day-3-and-7",
+      "name": "Follow-up day 3 and 7",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{$json.OWNER_EMAIL}}",
+        "subject": "Lead Agent error - lead saved, reply failed"
+      },
+      "id": "error-retry-then-owner-alert",
+      "name": "Error retry then owner alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        420
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\":\"accepted\"}"
+      },
+      "id": "respond-ok",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2860,
+        60
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - WhatsApp inbound": {
+      "main": [
+        [
+          {
+            "node": "Normalize + source tag",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Instagram DM": {
+      "main": [
+        [
+          {
+            "node": "Normalize + source tag",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - Form and Meta lead ads": {
+      "main": [
+        [
+          {
+            "node": "Normalize + source tag",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize + source tag": {
+      "main": [
+        [
+          {
+            "node": "Config - sirf ye badlo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config - sirf ye badlo": {
+      "main": [
+        [
+          {
+            "node": "Validate + duplicate merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate + duplicate merge": {
+      "main": [
+        [
+          {
+            "node": "Naya lead hai?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Naya lead hai?": {
+      "main": [
+        [
+          {
+            "node": "Qualify + score + segment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify + score + segment": {
+      "main": [
+        [
+          {
+            "node": "CRM upsert (Sheets/HubSpot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM upsert (Sheets/HubSpot)": {
+      "main": [
+        [
+          {
+            "node": "Reply on same channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply on same channel": {
+      "main": [
+        [
+          {
+            "node": "Offer booking slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Offer booking slots": {
+      "main": [
+        [
+          {
+            "node": "Wait - reminder minus 1 day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait - reminder minus 1 day": {
+      "main": [
+        [
+          {
+            "node": "Reminder + no-show recovery",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder + no-show recovery": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

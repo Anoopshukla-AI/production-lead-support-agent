@@ -1,28 +1,70 @@
-# Lead Agent — demo + v3 workflow
+# AI Lead Recovery System (Lead Agent)
 
-Built against the CopyCompels brief (Rajathi, 27 Dec 2026): inbound acquisition for coaches/consultants.
+Inbound leads answered, qualified, booked and followed up — for coaches,
+agencies and consultants whose ads work but whose replies come six hours late.
 
-## Demo
-Open `index.html`. You play the lead: Meta ad → WhatsApp or Instagram DM → 3 qualification questions → score/segment → booking slot → reminders. CRM row, follow-up sequence and error log update live. Answer differently on restart and the routing changes (HOT founder call / WARM slot / COLD nurture).
+Live demo: https://lead-agent-seven-khaki.vercel.app/
 
-## Requirement → where it is
-- Capture: Meta lead ads, WhatsApp, Instagram DM, website form — 3 webhooks, one normalized shape, source/adset tagged
-- Engage + qualify: goal, budget, timeline → 0–100 score with reasons, HOT/WARM/COLD segment
-- CRM: upsert node (Sheets shown, HubSpot swap), stage + next action on every lead
-- Booking: slot offer node (Cal.com shown), confirmation, -1 day and -1 hour reminders
-- Follow-up: day-3/day-7 nurture for unbooked, no-show rebook message
-- Human handover: owner alert with full transcript, agent pauses
-- Tracking: source, channel, score, stage per row — conversion by ad set is a pivot table away
-- Error handling: duplicate merged (30-day memory, no second reply), invalid contact flagged not messaged, API failure retries then owner alert, lead is saved before any reply is attempted
+## Demo versus real — read this first
 
-## Honest limits
-- Demo is a front-end simulation with sample data, not connected to a live WhatsApp number.
-- v3 JSON imports into n8n; credential nodes ship disabled. Production needs official WhatsApp Business API + Instagram messaging permissions (Meta app review), CRM credentials, calendar link.
-- Qualification scoring in v3 is deterministic keyword pass; free-text answers need the LLM node swap noted in the code.
+- The conversation on the demo page is **simulated, with sample data**. You
+  play the lead and watch qualification, routing, booking and failure cases.
+- The WhatsApp / Instagram toggle changes the demo interface only. It does
+  **not** establish that live messaging is connected.
+- Real today: the demo lead form sends email and appends a Google Sheet row;
+  Gumroad downloads sync into the same sheet daily; leads are categorized,
+  assigned, reminded and reported each morning.
+- Not live yet: WhatsApp/Instagram capture and replies. That needs the
+  official Meta APIs, app review and a real WhatsApp Business number.
+  See `RELIABILITY.md` for the exact boundary.
+
+## How it works
+
+1. Capture — form, Meta lead ads, WhatsApp, Instagram DM; source/ad set tagged.
+2. Store — Google Sheet or CRM row written before any reply is attempted.
+3. Qualify — business-specific questions, weights and thresholds from
+   `config/verticals.json` (fitness coach, real estate, recruitment included).
+   A fitness coach and a recruitment consultant never get identical questions.
+4. Book or back off — Hot/Warm get slots, Cold gets nurture, never a call push.
+5. Follow up — day-3/day-7 (per vertical), no-show rebook, human handover
+   with full transcript, owner alert on failure.
+6. Report — daily counts by source/status/category, overdue follow-ups.
+   Metric definitions in `METRICS.md`; no result is claimed without data.
 
 ## Files
-- `index.html` — interactive demo, single file, no build step. Lead form posts to FlowForm generic mode (`flowform.to/<inbox>`, no signup/activation; FormSubmit removed 27 Dec 2026 after its activation email never arrived). It also has a Google Sheet save path: paste the Apps Script `/exec` URL into `LEAD_SHEET_ENDPOINT`, redeploy, and each lead is emailed plus appended as a sheet row.
-- Google Sheet: **Lead Agent Leads** — https://docs.google.com/spreadsheets/d/19HKbKWlzufrQJAZRQlDYUG1ySWAeOSlEaKotVkJ7m2s/edit (`Leads` tab; test row appended/read back 27 Dec 2026). Automatic saving is not live until the Apps Script web app is deployed and its URL is inserted; see `SETUP-SHEET.md`.
-- `google-sheet-webhook.gs` — Apps Script `doPost` that validates/sanitises the lead and appends it to the sheet.
-- `lead-agent-leads.xlsx` — Excel copy with the same columns/status list. It is a snapshot/template; the Google Sheet is the live record once the webhook is deployed.
-- `lead-agent-v3.json` — importable n8n workflow, 18 nodes
+
+- `index.html` — interactive demo, single file, no build step. Lead form
+  posts to FlowForm (email) and to the Apps Script sheet webhook.
+- `config/verticals.json` — questions, scoring weights, thresholds, booking
+  rules, follow-up messages per business type. Edit this per client.
+- `lead_engine.py` — config-driven scoring, tenant-scoped dedupe, retry
+  backoff, metrics. `tests/test_lead_engine.py` — 8 tests, incl. 20-way
+  concurrent duplicate and tenant isolation.
+- `lead-agent-v3.json` — importable n8n workflow, 18 nodes. Credential nodes
+  ship disabled; add WhatsApp/CRM/calendar access, then test on your number.
+- `google-sheet-webhook.gs` — Apps Script capture endpoint: validation,
+  honeypot, formula-injection guard, locked dedupe, optional shared-secret
+  auth, webhook log, write confirmation. Set `SPREADSHEET_ID` before deploy.
+- `SETUP-SHEET.md` — sheet + webhook setup steps.
+- `lead-agent-leads.xlsx` — Excel snapshot/template of the lead register.
+  The Google Sheet is the live record.
+- `lead_system.py` — categorize/assign/ack-queue/remind/daily report on the sheet.
+- `gumroad_to_sheet.py` — Gumroad sales/downloads into the sheet, deduped.
+- `RELIABILITY.md`, `METRICS.md` — what is handled, what is pending, how
+  success will be measured.
+
+Run tests: `python3 -m unittest discover -s tests`
+
+## Offer (prices to test, not established market rates)
+
+| Tier | Customer receives | Price |
+|---|---|---|
+| Free | Interactive demo + basic workflow JSON | ₹0 |
+| Installation | n8n setup and configuration | ₹4,999 |
+| Business implementation | CRM, qualification, follow-ups | ₹14,999 |
+| Advanced implementation | Multiple channels, calendar, custom logic | ₹29,999 |
+| Managed service | Monitoring and maintenance | ₹3,999/month |
+
+The free demo is the sales tool. The implementation is the revenue source.
+Flagship of AI Workflow Lab, alongside the AI IT Operations Assistant for
+IT teams/MSPs — two solutions, not ten unrelated products.
