@@ -19,18 +19,73 @@ CONFIG_PATH = Path(__file__).parent / "config" / "verticals.json"
 def load_verticals(path=CONFIG_PATH):
     data = json.loads(Path(path).read_text())
     for name, vertical in data["verticals"].items():
+        ids = [q["id"] for q in vertical["questions"]]
+        if len(ids) != len(set(ids)):
+            raise ValueError(f"{name}: duplicate question ids {ids}")
+        for q in vertical["questions"]:
+            if not q["options"] or min(q["options"].values()) < 0:
+                raise ValueError(f"{name}/{q['id']}: options must be non-empty, points >= 0")
         top = sum(max(q["options"].values()) for q in vertical["questions"])
         if top != 100:
             raise ValueError(f"{name}: question weights top out at {top}, not 100")
         if not 0 < vertical["thresholds"]["warm"] < vertical["thresholds"]["hot"] <= 100:
             raise ValueError(f"{name}: thresholds must be 0 < warm < hot <= 100")
+        for segment in ("hot", "warm", "cold"):
+            if segment not in vertical["booking"]:
+                raise ValueError(f"{name}: booking.{segment} missing")
+        if not vertical["booking"].get("slots"):
+            raise ValueError(f"{name}: booking.slots missing")
     return data["verticals"]
+
+
+# One pipeline vocabulary across sheet, workflow and reports. The sheet
+# Status column keeps its older values; this is the mapping, not a rename:
+#   NEW           captured, not yet categorized
+#   QUALIFIED     Hot/Warm/Cold assigned from config scoring
+#   OWNER_REVIEW  owner alerted / ack queued / manual review; no auto-send
+#   FOLLOW_UP_DUE due time passed while still New or Contacted
+#   CONTACTED     owner has replied (sheet Status=Contacted)
+#   CONVERTED     sheet Status=Booked or Won
+#   LOST          sheet Status=Lost; a later enquiry is a new lead row
+PIPELINE_STATES = ("NEW", "QUALIFIED", "OWNER_REVIEW", "FOLLOW_UP_DUE",
+                   "CONTACTED", "CONVERTED", "LOST")
+ALLOWED_TRANSITIONS = {
+    "NEW": {"QUALIFIED", "OWNER_REVIEW", "LOST"},
+    "QUALIFIED": {"OWNER_REVIEW", "FOLLOW_UP_DUE", "CONTACTED", "LOST"},
+    "OWNER_REVIEW": {"FOLLOW_UP_DUE", "CONTACTED", "CONVERTED", "LOST"},
+    "FOLLOW_UP_DUE": {"CONTACTED", "CONVERTED", "LOST"},
+    "CONTACTED": {"FOLLOW_UP_DUE", "CONVERTED", "LOST"},
+    "CONVERTED": set(),
+    "LOST": set(),
+}
+
+
+def can_transition(current, nxt):
+    return nxt in ALLOWED_TRANSITIONS.get(current, set())
+
+
+def pipeline_state(status="", category="", overdue=False, ack_queued=False):
+    """Derive the pipeline state from recorded sheet fields only."""
+    status = (status or "").strip().lower()
+    if status == "lost":
+        return "LOST"
+    if status in ("booked", "won"):
+        return "CONVERTED"
+    if overdue and status in ("", "new", "contacted"):
+        return "FOLLOW_UP_DUE"
+    if status == "contacted":
+        return "CONTACTED"
+    if category:
+        return "OWNER_REVIEW" if ack_queued else "QUALIFIED"
+    return "NEW"
 
 
 def qualify(verticals, vertical_name, answers):
     """answers: {question_id: option_key}. Unknown answers score 0, never guessed."""
     if vertical_name not in verticals:
         raise KeyError(f"unknown vertical: {vertical_name}")
+    if not isinstance(answers, dict):
+        answers = {}
     vertical = verticals[vertical_name]
     score, reasons = 0, []
     for question in vertical["questions"]:
@@ -66,6 +121,8 @@ def dedupe_key(tenant_id, contact, source, captured_at, window_days=30):
     Tenant is in the key on purpose: two businesses must never merge each
     other's leads, and one tenant's key reveals nothing about another's.
     """
+    if not normalize_contact(contact):
+        raise ValueError("contact is empty; refusing to dedupe unrelated leads together")
     bucket = int(captured_at.timestamp()) // (window_days * 86400)
     raw = f"{tenant_id}|{normalize_contact(contact)}|{(source or '').strip().lower()}|{bucket}"
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
@@ -113,14 +170,19 @@ def compute_metrics(leads, events):
     """
     captured = {e["lead_id"]: e["at"] for e in events if e["kind"] == "captured"}
     reply_seconds = [
-        (e["at"] - captured[e["lead_id"]]).total_seconds()
-        for e in events
-        if e["kind"] == "first_reply" and e["lead_id"] in captured
+        seconds for seconds in (
+            (e["at"] - captured[e["lead_id"]]).total_seconds()
+            for e in events
+            if e["kind"] == "first_reply" and e["lead_id"] in captured)
+        if seconds >= 0  # clock skew must not produce a negative response time
     ]
-    booked = sum(1 for e in events if e["kind"] == "booked")
-    no_shows = sum(1 for e in events if e["kind"] == "no_show")
+    # Bookings/no-shows count leads, not events: a double-logged booking
+    # must not inflate the denominator of the no-show rate.
+    booked = len({e["lead_id"] for e in events if e["kind"] == "booked"})
+    no_shows = len({e["lead_id"] for e in events if e["kind"] == "no_show"})
     follow_ups = sum(1 for e in events if e["kind"] == "follow_up_sent")
-    follow_up_wins = sum(1 for e in events if e["kind"] == "follow_up_converted")
+    follow_up_wins = len({e["lead_id"] for e in events
+                          if e["kind"] == "follow_up_converted"})
     return {
         "leads_captured": len(leads),
         "qualified_hot_warm": sum(1 for l in leads if l.get("segment") in ("Hot", "Warm")),

@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from lead_engine import LeadStore, compute_metrics, load_verticals, qualify, retry_delays
+from lead_engine import (LeadStore, can_transition, compute_metrics, dedupe_key,
+                         load_verticals, pipeline_state, qualify, retry_delays)
 
 NOW = datetime(2026, 12, 27, 3, 35, tzinfo=timezone.utc)
 
@@ -95,3 +96,31 @@ class MetricsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PipelineTest(unittest.TestCase):
+    def test_state_derivation_from_recorded_fields(self):
+        self.assertEqual(pipeline_state("New"), "NEW")
+        self.assertEqual(pipeline_state("New", "Hot"), "QUALIFIED")
+        self.assertEqual(pipeline_state("New", "Hot", ack_queued=True), "OWNER_REVIEW")
+        self.assertEqual(pipeline_state("New", "Hot", overdue=True), "FOLLOW_UP_DUE")
+        self.assertEqual(pipeline_state("Contacted", "Hot"), "CONTACTED")
+        self.assertEqual(pipeline_state("Booked", "Hot", overdue=True), "CONVERTED")
+        self.assertEqual(pipeline_state("Lost", "Hot"), "LOST")
+
+    def test_transitions(self):
+        self.assertTrue(can_transition("NEW", "QUALIFIED"))
+        self.assertTrue(can_transition("FOLLOW_UP_DUE", "CONTACTED"))
+        self.assertFalse(can_transition("CONVERTED", "FOLLOW_UP_DUE"))
+        self.assertFalse(can_transition("NEW", "CONVERTED"))
+
+    def test_empty_contact_refused(self):
+        with self.assertRaises(ValueError):
+            dedupe_key("t", "  ", "form", NOW)
+
+    def test_double_logged_booking_counts_once(self):
+        events = [{"kind": "booked", "lead_id": "1"},
+                  {"kind": "booked", "lead_id": "1"},
+                  {"kind": "no_show", "lead_id": "1"}]
+        m = compute_metrics([], events)
+        self.assertEqual((m["bookings"], m["no_show_rate"]), (1, 1.0))

@@ -22,10 +22,10 @@ const wf=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));
 const nodes={}; wf.nodes.forEach(n=>nodes[n.name]=n);
 const staticData={};
 let prevQualify=null;
-function run(name,input){
+function run(name,input,env){
   const js=nodes[name].parameters.jsCode;
   const $input={first:()=>({json:input})};
-  const $env={};
+  const $env=env||{};
   const $getWorkflowStaticData=()=>staticData;
   const $=(n)=>({first:()=>({json:prevQualify})});
   return new Function('$input','$env','$getWorkflowStaticData','$',
@@ -54,6 +54,12 @@ out.invalid_empty=intake({...hot,contact:''});
 out.invalid_then_valid=intake({...hot,contact:'abc'});       // invalid must not poison dedupe
 out.valid_after_invalid=intake({...hot,contact:'abc@example.com'});
 out.valid_email_again=intake({...hot,contact:'ABC@example.com'}); // case-insensitive dup
+out.too_many_digits=intake({...hot,contact:'+91 98765 43210 99999'}); // >15 digits
+out.unknown_answers=intake({...hot,contact:'fresh@example.com',answers:{nonsense:'x'}});
+let envLead=run('Normalize + tenant + source tag',
+  {body:{...hot,tenant_id:'spoofed'}},{LEAD_TENANT_ID:'real-tenant',LEAD_VERTICAL:'recruitment'});
+out.env_tenant_wins={tenant_id:envLead.tenant_id,vertical:envLead.vertical,
+  pipeline_state:envLead.pipeline_state};
 // CRM confirmation paths (prevQualify = last qualified lead)
 out.crm_ok=run('CRM write confirmed?',{success:true,row:7,category:'Hot',duplicate:false});
 out.crm_dup=run('CRM write confirmed?',{success:true,row:7,category:'Hot',duplicate:true});
@@ -72,7 +78,8 @@ let logRows=[];
 function makeSheet(store){return{
   appendRow:r=>store.push(r),
   getLastRow:()=>store.length,
-  getRange:(r,c,n)=>({getValues:()=>store.slice(r-1,r-1+n).map(x=>[x[c-1]]),
+  getRange:(r,c,n,cols)=>({getValues:()=>store.slice(r-1,r-1+n)
+                        .map(x=>x.slice(c-1,c-1+(cols||1))),
                       getValue:()=>store[r-1][c-1],
                       setValue:v=>{store[r-1][c-1]=v;}}),
 };}
@@ -80,7 +87,7 @@ global.SpreadsheetApp={openById:()=>({
   getSheetByName:n=>n==='Leads'?makeSheet(rows):(logRows.length?makeSheet(logRows):null),
   insertSheet:()=>makeSheet(logRows)})};
 global.LockService={getScriptLock:()=>({waitLock:()=>{},releaseLock:()=>{}})};
-global.PropertiesService={getScriptProperties:()=>({getProperty:()=>null})};
+global.PropertiesService={getScriptProperties:()=>({getProperty:k=>k==='WEBHOOK_SECRET'?'test-secret':null})};
 global.Utilities={formatDate:()=>'2026-12-27 04:00:00',
   computeDigest:(a,s)=>[...Buffer.from(s)].slice(0,16),
   DigestAlgorithm:{SHA_256:'sha'}};
@@ -102,10 +109,17 @@ out.honeypot=post({...lead,_gotcha:'bot',idempotency_key:'key-4'});
 out.rows_final=rows.length;
 out.verify_found=JSON.parse(doGet({parameter:{action:'verify',key:'key-1'}}).text);
 out.verify_missing=JSON.parse(doGet({parameter:{action:'verify',key:'nope'}}).text);
-out.tenant_mismatch=post({action:'update_status',tenant_id:'evil',
+out.contact_dup_fresh_key=post({...lead,idempotency_key:'key-99'}); // same person, new key
+out.rows_after_contact_dup=rows.length;
+out.other_tenant_same_contact=post({...lead,tenant_id:'other',idempotency_key:'key-100'});
+out.rows_after_other_tenant=rows.length;
+out.too_many_digits=post({...lead,contact:'+91 98765 43210 99999',idempotency_key:'key-101'});
+out.update_no_token=post({action:'update_status',tenant_id:'acme',
   idempotency_key:'key-1',status:'Booked'});
+out.tenant_mismatch=post({action:'update_status',tenant_id:'evil',
+  idempotency_key:'key-1',status:'Booked',auth_token:'test-secret'});
 out.status_update=post({action:'update_status',tenant_id:'acme',
-  idempotency_key:'key-1',status:'Booked',next_action:'Call'});
+  idempotency_key:'key-1',status:'Booked',next_action:'Call',auth_token:'test-secret'});
 console.log(JSON.stringify(out));
 """
 
@@ -164,6 +178,17 @@ class P0WorkflowPaths(unittest.TestCase):
         self.assertEqual(outs[1][0]["node"],
                          "Error - lead state + owner alert payload")
 
+    def test_too_many_digits_invalid_and_unknown_answers_ask_questions(self):
+        self.assertEqual(self.r["too_many_digits"]["respond_status"], "invalid_contact")
+        self.assertEqual(self.r["unknown_answers"]["next_action"],
+                         "ask_qualification_questions")
+        self.assertEqual(self.r["unknown_answers"]["pipeline_state"], "QUALIFIED")
+
+    def test_env_tenant_and_vertical_win_over_body(self):
+        self.assertEqual(self.r["env_tenant_wins"],
+                         {"tenant_id": "real-tenant", "vertical": "recruitment",
+                          "pipeline_state": "NEW"})
+
     def test_crm_http_failure_branch_retries_then_owner_alert(self):
         crm = NODES["CRM write - Sheets webhook"]
         self.assertTrue(crm["retryOnFail"])
@@ -202,6 +227,16 @@ class P0AppsScriptPaths(unittest.TestCase):
         self.assertFalse(self.r["tenant_mismatch"]["success"])
         self.assertTrue(self.r["status_update"]["success"])
         self.assertEqual(self.r["status_update"]["status"], "Booked")
+
+    def test_same_contact_fresh_key_is_still_a_duplicate(self):
+        self.assertTrue(self.r["contact_dup_fresh_key"]["duplicate"])
+        self.assertEqual(self.r["rows_after_contact_dup"], 2)
+        self.assertFalse(self.r["other_tenant_same_contact"]["duplicate"])
+        self.assertEqual(self.r["rows_after_other_tenant"], 3)
+
+    def test_status_update_requires_secret_token(self):
+        self.assertFalse(self.r["update_no_token"]["success"])
+        self.assertFalse(self.r["too_many_digits"]["success"])
 
 
 if __name__ == "__main__":

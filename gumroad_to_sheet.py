@@ -45,7 +45,7 @@ def gumroad_sales():
 
 def existing_sale_ids():
     raw = run(["/opt/hatch/bin/hatch_gws_cli", "sheets", "spreadsheets", "values", "get",
-               "--params", json.dumps({"spreadsheetId": SPREADSHEET_ID, "range": "Leads!A1:K1000"})])
+               "--params", json.dumps({"spreadsheetId": SPREADSHEET_ID, "range": "Leads!A:K"})])
     rows = json.loads(raw).get("values", [])
     ids = set()
     for row in rows[1:]:
@@ -55,18 +55,25 @@ def existing_sale_ids():
     return ids
 
 
+def safe_cell(value):
+    text = str(value or "")
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+
+
 def to_row(sale):
     created = datetime.fromisoformat(sale["created_at"].replace("Z", "+00:00")).astimezone(IST)
     price = (sale.get("price_cents") or 0) / 100
     kind = "Free download ($0)" if price == 0 else f"Paid sale ({sale.get('currency','usd').upper()} {price:.2f})"
     note = (f"{kind} - {sale.get('product_name','')} | {sale.get('country','')} | "
             f"Gumroad sale {sale['id']}")
-    return [created.strftime("%Y-%m-%d %H:%M:%S IST"), "", sale.get("email", ""), "", "",
-            note, "Gumroad", "", "", "New",
+    return [created.strftime("%Y-%m-%d %H:%M:%S IST"), "", safe_cell(sale.get("email", "")), "", "",
+            safe_cell(note), "Gumroad", "", "", "New",
             "Follow up - free download" if price == 0 else "Thank buyer / upsell setup"]
 
 
 def main():
+    if not SPREADSHEET_ID:
+        raise SystemExit("LEAD_SHEET_ID not set and lead_local_config.json has no spreadsheet_id")
     sales = gumroad_sales()
     seen = existing_sale_ids()
     new_rows = [to_row(s) for s in sales if s["id"] not in seen]

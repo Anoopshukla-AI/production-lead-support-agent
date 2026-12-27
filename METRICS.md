@@ -12,7 +12,13 @@ tracked returns `None` and is reported as "not tracked yet", never as 0%.
 | No-shows | Booked but did not show; rate = no-shows / bookings | `no_show` |
 | Follow-up conversion | Follow-ups that turned into a reply/booking, divided by follow-ups sent | `follow_up_sent`, `follow_up_converted` |
 
-## Current real numbers (27 Dec 2026)
+Pipeline counts in the daily report come from the same rows: NEW /
+QUALIFIED / OWNER_REVIEW / FOLLOW_UP_DUE / CONTACTED / CONVERTED / LOST,
+derived from Status + Category + due time + ack state
+(`lead_engine.pipeline_state`). They are counts of recorded leads, not
+estimates.
+
+## Current real numbers (27 Dec 2026, recount from the sheet before quoting)
 
 From the Lead Agent Leads sheet, test rows excluded:
 

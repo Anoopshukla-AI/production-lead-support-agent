@@ -49,6 +49,15 @@ class WorkflowAuditFixTests(unittest.TestCase):
         self.assertEqual(set(repo_cfg),
                          {"fitness_coach", "real_estate", "recruitment", "marketing_agency"})
 
+    def test_embedded_verticals_match_repo_config(self):
+        # The workflow embeds a copy of config/verticals.json; drift between
+        # the two would silently change scoring per channel.
+        import re
+        js = NODES["Config - verticals + env"]["parameters"]["jsCode"]
+        embedded = json.loads(re.search(r"const VERTICALS=(\{.*?\});", js, re.S).group(1))
+        repo = json.loads((BASE / "config/verticals.json").read_text())["verticals"]
+        self.assertEqual(embedded, repo)
+
     def test_crm_write_retries_and_error_branch(self):
         crm = NODES["CRM write - Sheets webhook"]
         self.assertTrue(crm["retryOnFail"])
@@ -96,6 +105,37 @@ class TestAuditFixes(unittest.TestCase):
         self.assertIn("idempotency_key", html)
         gs = (BASE / "google-sheet-webhook.gs").read_text()
         self.assertIn("p.action === 'verify'", gs)    # JSONP verify endpoint
+
+    def test_node_count_matches_public_claims(self):
+        self.assertEqual(len(WF["nodes"]), 30)
+        html = (BASE / "index.html").read_text()
+        self.assertIn("30 nodes", html)
+        self.assertNotIn("18 nodes", html)
+        readme = (BASE / "README.md").read_text()
+        self.assertIn("30 nodes", readme)
+
+    def test_followup_never_responds_to_webhook_twice(self):
+        # Day-3 branch runs after the original webhook response; it must
+        # end at an owner notify, not a second Respond to webhook.
+        nxt = WF["connections"]["Follow-up gate - owner task only"]["main"][0][0]["node"]
+        self.assertEqual(nxt, "Follow-up owner notify configured?")
+        for src in ("Notify owner - follow-up task",
+                    "Follow-up notify skipped - logged"):
+            self.assertNotIn(src, WF["connections"])
+
+    def test_respond_reads_pre_notify_fields_and_returns_lead_key(self):
+        body = NODES["Respond to webhook"]["parameters"]["responseBody"]
+        self.assertIn("$('Owner notify configured?')", body)
+        self.assertIn("idempotency_key", body)
+        self.assertIn("pipeline_state", body)
+
+    def test_http_retries_wait_2s_and_send_sheet_secret(self):
+        for name in ("CRM write - Sheets webhook", "CRM update - booked",
+                     "Notify owner (webhook)", "Notify owner - follow-up task"):
+            self.assertEqual(NODES[name].get("waitBetweenTries"), 2000, name)
+        for name in ("CRM write - Sheets webhook", "CRM update - booked"):
+            self.assertIn("LEAD_SHEET_SECRET",
+                          NODES[name]["parameters"]["jsonBody"], name)
 
     def test_followup_gate_no_customer_autosend(self):
         w = json.loads((BASE / "lead-agent-v3.json").read_text())

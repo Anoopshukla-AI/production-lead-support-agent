@@ -19,7 +19,7 @@ Usage:
   python3 lead_system.py --capture-test  # POST labelled TEST lead to live webhook, then process
 Salespeople: LEAD_SALESPEOPLE="Anoop,Name2" (default just Anoop - he is the only seller today)
 """
-import json, os, subprocess, sys, urllib.request
+import json, os, re, subprocess, sys, urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -33,10 +33,12 @@ if _local_path.exists():
 SID = os.environ.get("LEAD_SHEET_ID", _LOCAL.get("spreadsheet_id", ""))
 WEBHOOK = os.environ.get("LEAD_SHEET_WEBHOOK", _LOCAL.get("webhook", ""))
 IST = timezone(timedelta(hours=5, minutes=30))
-SALESPEOPLE = [s.strip() for s in os.environ.get("LEAD_SALESPEOPLE", "Anoop").split(",") if s.strip()]
+SALESPEOPLE = [s.strip() for s in os.environ.get("LEAD_SALESPEOPLE", "Anoop").split(",") if s.strip()] or ["Anoop"]
 NEW_HEADERS = ["Category", "Assigned to", "Ack", "Follow-up due (IST)", "Last update (IST)"]
 DUE_HOURS = {"Hot": 4, "Warm": 24, "Cold": 72}
 HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE))
+from lead_engine import pipeline_state
 
 
 def run(cmd):
@@ -71,7 +73,7 @@ def pad(row, n=16):
 
 
 def parse_ts(s):
-    for fmt in ("%Y-%m-%d %H:%M:%S IST", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%m/%d/%Y %H:%M:%S"):
+    for fmt in ("%Y-%m-%d %H:%M:%S IST", "%Y-%m-%d %H:%M IST", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%m/%d/%Y %H:%M:%S"):
         try:
             return datetime.strptime(s.strip(), fmt).replace(tzinfo=IST)
         except (ValueError, AttributeError):
@@ -94,8 +96,10 @@ def categorize(row):
         if score >= 40:
             return "Warm", f"demo score {score:.0f}"
         return "Cold", f"demo score {score:.0f}"
-    if "200" in volume or "50 to 200" in volume:
-        return "Warm", "high lead volume, no demo score"
+    if volume in ("200 to 1,000", "over 1,000"):
+        return "Hot", "high lead volume, no demo score"
+    if volume == "50 to 200":
+        return "Warm", "steady lead volume, no demo score"
     if "free download" in note:
         return "Cold", "free download, no buying signal yet"
     if source in ("instagram", "whatsapp"):
@@ -119,24 +123,31 @@ def process_rows(rows, now=None):
     for i, raw in enumerate(rows):
         row = pad(raw)
         status = row[9] or "New"
-        is_test = status.lower() == "test" or "test" in row[1].lower()
+        is_test = status.lower() == "test" or bool(re.search(r"\btest\b", row[1].lower()))
         category, reason = categorize(row)
         if category == "Hot" or len(SALESPEOPLE) == 1:
             assigned = SALESPEOPLE[0]
         else:
             assigned = SALESPEOPLE[rr % len(SALESPEOPLE)]; rr += 1
         captured = parse_ts(row[0]) or now
-        due = captured + timedelta(hours=DUE_HOURS[category])
+        # Manual edits in the sheet win: a reassigned owner, a moved due
+        # time or a hand-written ack note must survive the daily run.
+        if row[12]:  # M Assigned to, already set at capture or by hand
+            assigned = row[12]
+        manual_due = parse_ts(row[14].replace(" OVERDUE", "")) if row[14] else None
+        due = manual_due or captured + timedelta(hours=DUE_HOURS[category])
         overdue = status in ("New", "Contacted") and due < now and not is_test
         due_s = due.strftime("%Y-%m-%d %H:%M IST") + (" OVERDUE" if overdue else "")
-        ack = row[12] if row[12].startswith("Ack sent") else (
+        ack = row[13] if row[13] else (
             "On-page ack at capture; email ack queued - approval needed" if not is_test
             else "Test row - no ack")
         updates.append([category, assigned, ack, due_s, now.strftime("%Y-%m-%d %H:%M IST")])
         leads.append(dict(row=i + 2, name=row[1], contact=row[2], source=row[6] or "unknown",
                           status=status, category=category, reason=reason, assigned=assigned,
                           due=due, overdue=overdue, test=is_test, captured=captured,
-                          ack=ack, ack_text=ack_text(row, category)))
+                          ack=ack, ack_text=ack_text(row, category),
+                          pipeline_state=pipeline_state(status, category, overdue,
+                                                        ack_queued='queued' in ack)))
     return updates, leads
 
 
@@ -150,6 +161,7 @@ def daily_report(leads, now=None):
              f"- Total leads: {len(real)} | New today: {len(today)}",
              f"- Category: {by('category')}",
              f"- Status: {by('status')}",
+             f"- Pipeline: {by('pipeline_state')}",
              f"- Source: {by('source')}",
              f"- Assigned: {by('assigned')}",
              f"- Ack queued (approval needed): {sum(1 for l in real if 'queued' in l['ack'])}",
@@ -191,8 +203,10 @@ def ensure_columns(need=16):
 
 
 def process_sheet(write_report=False):
+    if not SID:
+        raise SystemExit("LEAD_SHEET_ID not set and lead_local_config.json has no spreadsheet_id")
     ensure_columns()
-    rows = sheet_get("Leads!A1:P1000")
+    rows = sheet_get("Leads!A:P")
     if not rows:
         raise SystemExit("Leads tab empty")
     header = pad(rows[0])
@@ -225,12 +239,21 @@ def process_sheet(write_report=False):
                  "--json", json.dumps({"requests": [{"addSheet": {"properties": {"title": "Daily Report"}}}]})])
             sheet_update("'Daily Report'!A1:I1",
                          [["Date", "Total", "New today", "Hot", "Warm", "Cold", "Overdue", "By source", "By status"]])
-        print("Daily Report tab ->", sheet_append("'Daily Report'!A:I", [summary]))
+        existing = sheet_get("'Daily Report'!A:A")
+        dates = [r[0] if r else "" for r in existing]
+        if summary[0] in dates:
+            row_no = dates.index(summary[0]) + 1
+            print("Daily Report tab (updated) ->",
+                  sheet_update(f"'Daily Report'!A{row_no}:I{row_no}", [summary]))
+        else:
+            print("Daily Report tab ->", sheet_append("'Daily Report'!A:I", [summary]))
         print("Report file:", path)
     return leads
 
 
 def capture_test():
+    if not WEBHOOK:
+        raise SystemExit("LEAD_SHEET_WEBHOOK not set and lead_local_config.json has no webhook")
     payload = {"name": "TEST Lead System", "contact": "an.oops@hotmail.com",
                "business": "Test - 8 point lead system", "volume": "50 to 200",
                "note": "TEST capture - please ignore", "source": "lead-system test",
@@ -257,6 +280,12 @@ def self_test():
     text, summary = daily_report(leads, now=now)
     assert summary[1] == 3 and summary[2] == 2 and summary[6] == 1, summary
     assert "free@x.com" in text
+    assert [l["pipeline_state"] for l in leads] == [
+        "OWNER_REVIEW", "FOLLOW_UP_DUE", "OWNER_REVIEW", "QUALIFIED"], leads
+    latest = process_rows([["2026-12-27 08:00:00 IST", "Latest Fitness", "l@x.com",
+                            "Coach", "Over 1,000", "", "form", "", "", "New", ""]],
+                          now=now)[1][0]
+    assert not latest["test"] and latest["category"] == "Hot", latest
     print("SELF-TEST PASS: categorize/assign/ack-queue/overdue/report logic")
     print(text)
 

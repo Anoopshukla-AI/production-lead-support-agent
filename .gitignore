@@ -1,0 +1,8 @@
+lead_local_config.json
+daily-lead-report-*.md
+demo-shot*.png
+before-front*.png
+index-v1.html
+index-v3.html
+__pycache__/
+.env*
