@@ -148,6 +148,18 @@ footer a{color:var(--lime)}
   .chan button.restart{margin-left:0}.top .demo{font-size:11px}
   .brand{font-size:11px}.hero{padding-top:24px}
 }
+
+.buyer{border-top:3px solid #111;padding:54px 0}.buyer h2{font-size:clamp(34px,5vw,58px);line-height:.95;letter-spacing:-.03em;margin:8px 0 18px}
+.buyer-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border:2px solid #111;margin:26px 0}
+.buyer-grid article{padding:22px;border-right:2px solid #111}.buyer-grid article:last-child{border-right:0}
+.buyer-grid .amt{font-size:38px;font-weight:900;letter-spacing:-.03em}.buyer-grid small{display:block;color:#555;margin:6px 0 14px}
+.buyer-grid ul{padding-left:18px;line-height:1.55}.buyer-grid .tag{font:700 11px monospace;letter-spacing:.12em;color:#c00;text-transform:uppercase}
+.truth{display:grid;grid-template-columns:1fr 1fr;gap:28px}.truth h3{margin:0 0 10px}.truth li{margin:8px 0;line-height:1.5}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}.steps div{border-top:4px solid #c00;padding-top:10px;line-height:1.5}
+.sticky{display:none}
+@media(max-width:800px){.buyer-grid,.truth,.steps{grid-template-columns:1fr}.buyer-grid article{border-right:0;border-bottom:2px solid #111}
+.sticky{display:block;position:fixed;left:12px;right:12px;bottom:12px;z-index:20;background:#c00;color:#fff;text-align:center;padding:15px;font-weight:800;text-decoration:none;box-shadow:0 8px 24px #0006}
+body{padding-bottom:72px}}
 </style></head><body>
 <header class="top">
   <div class="brand"><i></i> Build Automations <span class="where">Anoop Shukla, Gurugram</span></div>
@@ -249,6 +261,24 @@ Any step fails → retry ×3
     </div>
   </section>
 
+
+  <section class="buyer" id="pricing">
+    <p class="section-label">Harsh buyer check</p>
+    <h2>Pay for recovered leads.<br>Not for a chat demo.</h2>
+    <p class="intro-copy">Test pricing while the first installations are being proven. No conversion claim, no invented customer logo, no “AI magic”. If your lead volume is under 50 a month, this probably does not pay for itself yet.</p>
+    <div class="buyer-grid">
+      <article><span class="tag">Start</span><div class="amt">₹4,999</div><small>one-time installation · test price</small><ul><li>Form leads into Google Sheet CRM</li><li>Qualification score with reasons</li><li>Owner alert + day-3 follow-up task</li><li>Test lead verified with you</li></ul></article>
+      <article><span class="tag">Business</span><div class="amt">₹14,999</div><small>implementation · test price</small><ul><li>Everything in Start</li><li>Booking slots + CRM stage updates</li><li>Duplicate check + failure alerts</li><li>Setup notes your team can run</li></ul></article>
+      <article><span class="tag">Managed</span><div class="amt">₹3,999<span style="font-size:18px">/mo</span></div><small>monitoring · test price</small><ul><li>Weekly lead + failure report</li><li>Workflow fixes within agreed scope</li><li>Score and message tuning</li><li>Cancel before next month</li></ul></article>
+    </div>
+    <div class="truth">
+      <div><h3>Live today</h3><ul><li>Form → Sheet CRM → dashboard</li><li>Gumroad leads synced into the same sheet</li><li>Whop marketplace sellers scored + deduped into the same sheet (owner review, never auto-sent)</li><li>57 automated tests passing</li><li>Owner-task follow-up, never auto-spam</li></ul></div>
+      <div><h3>Not live yet — said plainly</h3><ul><li>WhatsApp / Instagram sending waits on Meta review + a real business number</li><li>No paying customer proof yet</li><li>Sheet is the starter CRM, not Salesforce</li><li>Final price confirmed after a fit check</li></ul></div>
+    </div>
+    <h3 style="margin-top:34px">Onboarding, without a 6-week “transformation”</h3>
+    <div class="steps"><div><b>Day 0</b><br>15-min fit check. Channel, volume, where leads die today.</div><div><b>Day 1</b><br>Sheet CRM + workflow wired to your form.</div><div><b>Day 2</b><br>Labelled test lead end to end. You see the row.</div><div><b>Then</b><br>Real leads, weekly report, fix what breaks.</div></div>
+    <p><b>If it breaks:</b> the lead is saved before any reply is attempted, retries run three times, then the owner is alerted. A failed reply must never become a lost lead.</p>
+  </section>
   <section class="lead" id="lead">
     <div>
       <p class="section-label">Your turn</p>
@@ -447,4 +477,4 @@ document.getElementById('leadForm').addEventListener('submit',async e=>{
   }
 });
 start();
-</script></body></html>
+</script><a class="sticky" href="#lead">Check if it fits my leads</a></body></html>
